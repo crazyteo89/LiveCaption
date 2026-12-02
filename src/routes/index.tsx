@@ -5,7 +5,7 @@ import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, type Voices } from "@/lib/speakers";
+import { assignVoice, transcriptText, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 
 export const Route = createFileRoute("/")({
@@ -296,7 +296,7 @@ function Index() {
 
   const changeLang = (l: string) => { setLang(l); langRef.current = l; };
 
-  const toText = () => segs.map((s) => `- ${s.text}`).join("\n");
+  const toText = () => transcriptText(segs, voiceCount);
 
   const copy = async () => { if (!segs.length) return; await navigator.clipboard.writeText(toText()); flash("Copiato negli appunti"); };
   const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setVoiceCount(0); setElapsed(0); startRef.current = Date.now(); };

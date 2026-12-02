@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignVoice, sliceAudio, type Voices } from "@/lib/speakers";
+import { assignVoice, sliceAudio, transcriptText, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -23,4 +23,12 @@ describe("a capo quando cambia chi parla", () => {
     expect(appendPieces([], [p("ciao", 0), p("come stai", 1)]).map((l) => [l.text, l.speaker])).toEqual([["ciao", 0], ["come stai", 1]]));
   it("un pezzo corto senza voce resta sulla riga", () =>
     expect(appendPieces([], [p("ciao", 0), p("sì")])).toEqual([{ text: "ciao sì", at: 0, speaker: 0 }]));
+});
+
+describe("testo esportato", () => {
+  const segs = [{ text: "a", speaker: 0 }, { text: "b", speaker: 0 }, { text: "c", speaker: 1 }, { text: "d" }, { text: "e", speaker: 0 }];
+  it("etichetta a ogni cambio di voce", () =>
+    expect(transcriptText(segs, 2)).toBe("- Voce 1: a\n- b\n- Voce 2: c\n- d\n- Voce 1: e"));
+  it("senza etichette con una sola voce", () =>
+    expect(transcriptText(segs, 1)).toBe("- a\n- b\n- c\n- d\n- e"));
 });

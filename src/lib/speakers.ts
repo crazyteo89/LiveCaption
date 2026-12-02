@@ -35,3 +35,13 @@ export function assignVoice(voices: Voices, emb: Float32Array): { voices: Voices
 /** Ritaglia [start, end] secondi da un audio mono. */
 export const sliceAudio = (pcm: Float32Array, rate: number, start: number, end: number) =>
   pcm.subarray(Math.max(0, Math.floor(start * rate)), Math.min(pcm.length, Math.ceil(end * rate)));
+
+/** Testo per export e copia: con almeno due voci mette «Voce N:» a ogni cambio di parlante. */
+export function transcriptText(segs: { text: string; speaker?: number }[], voiceCount: number) {
+  let last: number | undefined;
+  return segs.map((s) => {
+    const label = voiceCount > 1 && s.speaker !== undefined && s.speaker !== last ? `Voce ${s.speaker + 1}: ` : "";
+    if (s.speaker !== undefined) last = s.speaker;
+    return `- ${label}${s.text}`;
+  }).join("\n");
+}

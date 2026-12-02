@@ -3,6 +3,8 @@ export type Voices = { centroids: Float32Array[]; counts: number[] };
 
 export const SAME_VOICE = 0.45;
 export const MAX_VOICES = 4;
+// Voce diversa da tutte quando il limite è pieno: resta grigia, senza colore.
+export const UNKNOWN_VOICE = -1;
 // Sotto questa durata l'impronta non è affidabile: il pezzo resta al parlante della riga.
 export const MIN_VOICE_SEC = 1;
 
@@ -25,6 +27,7 @@ export function assignVoice(voices: Voices, emb: Float32Array): { voices: Voices
   if (!best || ((sims[id] ?? 0) < SAME_VOICE && voices.centroids.length < MAX_VOICES)) {
     return { voices: { centroids: [...voices.centroids, e], counts: [...voices.counts, 1] }, id: voices.centroids.length };
   }
+  if ((sims[id] ?? 0) < SAME_VOICE) return { voices, id: UNKNOWN_VOICE };
   const n = Math.min(voices.counts[id] ?? 1, 20);
   const merged = normalize(best.map((x, i) => (x * n + (e[i] ?? 0)) / (n + 1)));
   const centroids = voices.centroids.map((c, i) => (i === id ? merged : c));
@@ -36,11 +39,11 @@ export function assignVoice(voices: Voices, emb: Float32Array): { voices: Voices
 export const sliceAudio = (pcm: Float32Array, rate: number, start: number, end: number) =>
   pcm.subarray(Math.max(0, Math.floor(start * rate)), Math.min(pcm.length, Math.ceil(end * rate)));
 
-/** Testo per export e copia: con almeno due voci mette «Voce N:» a ogni cambio di parlante. */
+/** Testo per export e copia: con almeno due voci mette «Voce N:» (o «Voce sconosciuta:») a ogni cambio di parlante. */
 export function transcriptText(segs: { text: string; speaker?: number }[], voiceCount: number) {
   let last: number | undefined;
   return segs.map((s) => {
-    const label = voiceCount > 1 && s.speaker !== undefined && s.speaker !== last ? `Voce ${s.speaker + 1}: ` : "";
+    const label = voiceCount > 1 && s.speaker !== undefined && s.speaker !== last ? `${s.speaker === UNKNOWN_VOICE ? "Voce sconosciuta" : `Voce ${s.speaker + 1}`}: ` : "";
     if (s.speaker !== undefined) last = s.speaker;
     return `- ${label}${s.text}`;
   }).join("\n");

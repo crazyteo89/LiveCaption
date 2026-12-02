@@ -11,8 +11,10 @@ const run = (embs: Float32Array[]) => {
 describe("raggruppamento delle voci", () => {
   it("riconosce la stessa voce e ne apre una nuova se diversa", () =>
     expect(run([v(1, 0, 0), v(0.9, 0.1, 0), v(0, 1, 0), v(0.95, 0, 0.1), v(0.1, 0.9, 0)])).toEqual([0, 0, 1, 0, 1]));
-  it("oltre il massimo assegna alla voce più vicina", () =>
-    expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0, 0, 0, 0.2, 1)])).toEqual([0, 1, 2, 3, 3]));
+  it("oltre il massimo una voce diversa resta sconosciuta", () =>
+    expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0, 0, 0, 0.2, 1)])).toEqual([0, 1, 2, 3, -1]));
+  it("oltre il massimo una voce simile va ancora alla sua", () =>
+    expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0.1, 0.9, 0, 0, 0.1)])).toEqual([0, 1, 2, 3, 1]));
   it("ritaglia i secondi richiesti", () =>
     expect(Array.from(sliceAudio(v(0, 1, 2, 3, 4, 5), 2, 1, 2))).toEqual([2, 3]));
 });
@@ -23,6 +25,8 @@ describe("a capo quando cambia chi parla", () => {
     expect(appendPieces([], [p("ciao", 0), p("come stai", 1)]).map((l) => [l.text, l.speaker])).toEqual([["ciao", 0], ["come stai", 1]]));
   it("un pezzo corto senza voce resta sulla riga", () =>
     expect(appendPieces([], [p("ciao", 0), p("sì")])).toEqual([{ text: "ciao sì", at: 0, speaker: 0 }]));
+  it("va a capo da e verso una voce sconosciuta", () =>
+    expect(appendPieces([], [p("ciao", 0), p("chi è", -1), p("io", 0)]).map((l) => l.speaker)).toEqual([0, -1, 0]));
 });
 
 describe("testo esportato", () => {
@@ -31,4 +35,7 @@ describe("testo esportato", () => {
     expect(transcriptText(segs, 2)).toBe("- Voce 1: a\n- b\n- Voce 2: c\n- d\n- Voce 1: e"));
   it("senza etichette con una sola voce", () =>
     expect(transcriptText(segs, 1)).toBe("- a\n- b\n- c\n- d\n- e"));
+  it("voce sconosciuta etichettata, poi la voce riprende la sua", () =>
+    expect(transcriptText([{ text: "a", speaker: 0 }, { text: "b", speaker: -1 }, { text: "c", speaker: -1 }, { text: "d", speaker: 0 }], 4))
+      .toBe("- Voce 1: a\n- Voce sconosciuta: b\n- c\n- Voce 1: d"));
 });

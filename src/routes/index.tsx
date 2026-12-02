@@ -373,7 +373,7 @@ function Index() {
             ) : (
               <>
                 {segs.map((s, i) => (
-                  <p key={i} className={`mb-5 ${voiceCount > 1 && s.speaker !== undefined ? SPEAKER_CLS[s.speaker] : "text-foreground/55"}`}>
+                  <p key={i} className={`mb-5 ${voiceCount > 1 && s.speaker !== undefined && s.speaker >= 0 ? SPEAKER_CLS[s.speaker] : "text-foreground/55"}`}>
                     <span className="mr-2 text-primary/70">-</span>
                     {s.text}
                     {i === segs.length - 1 && tail}

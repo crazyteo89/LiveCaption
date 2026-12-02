@@ -1,13 +1,14 @@
-import { createServerFn } from "@tanstack/react-start";
 import { cleanSegments, cleanTimed, type WhisperSegment } from "./whisper-filter";
 
-export const transcribeChunk = createServerFn({ method: "POST" })
-  .inputValidator((d: { audio: string; mime: string; lang: string }) => {
-    if (typeof d?.audio !== "string" || d.audio.length > 8_000_000) throw new Error("Audio non valido");
-    return { audio: d.audio, mime: String(d.mime || "audio/webm"), lang: String(d.lang || "it").slice(0, 5) };
-  })
-  .handler(async ({ data }) => {
-    const key = process.env["GROQ_API_KEY"];
+// Niente server su GitHub Pages: la chiamata a Groq parte dal browser, chiave iniettata in build.
+const validate = (d: { audio: string; mime: string; lang: string }) => {
+  if (typeof d?.audio !== "string" || d.audio.length > 8_000_000) throw new Error("Audio non valido");
+  return { audio: d.audio, mime: String(d.mime || "audio/webm"), lang: String(d.lang || "it").slice(0, 5) };
+};
+
+export const transcribeChunk = async ({ data: input }: { data: { audio: string; mime: string; lang: string } }) => {
+    const data = validate(input);
+    const key = import.meta.env["VITE_GROQ_API_KEY"] as string | undefined;
     if (!key) return { text: "", parts: [] as { text: string; start: number; end: number }[], req: { limit: 0, remaining: 0 }, limited: false, error: "Chiave Groq mancante" };
     const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0));
     const ext = data.mime.includes("mp4") ? "mp4" : data.mime.includes("ogg") ? "ogg" : "webm";
@@ -28,4 +29,4 @@ export const transcribeChunk = createServerFn({ method: "POST" })
     const json = (await res.json()) as { text?: string; segments?: WhisperSegment[] };
     const segs = json.segments ?? [{ text: json.text ?? "" }];
     return { text: cleanSegments(segs), parts: cleanTimed(segs), req, limited: false, error: "" };
-  });
+  };

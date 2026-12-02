@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Download, Mic, Trash2, ChevronDown } from "lucide-react";
-import { useServerFn } from "@tanstack/react-start";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendText, startsNewLine } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
@@ -70,7 +69,7 @@ function Index() {
     refreshUsage();
   };
 
-  const transcribe = useServerFn(transcribeChunk);
+  const transcribe = transcribeChunk;
   const recRef = useRef<MediaRecorder | null>(null);
   const wantRef = useRef(false);
   const langRef = useRef("it-IT");

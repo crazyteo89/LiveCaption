@@ -1,29 +1,24 @@
-# Welcome to your Lovable project
+# LiveCaption
 
-This project was built with [Lovable](https://lovable.dev).
+Trascrizione vocale live nel browser (Groq Whisper). Nata su Lovable, ora pubblicata come sito statico su GitHub Pages.
 
-## Build with Lovable
-
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Sviluppo
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
 ```
 
-## Built with
+Per la trascrizione serve `VITE_GROQ_API_KEY` in un file `.env.local` (non versionato).
 
-- TanStack Start
+## Deploy
+
+Ogni push su `main` esegue test e build e pubblica su GitHub Pages (`.github/workflows/deploy.yml`).
+La chiave Groq va salvata nei secret della repo come `VITE_GROQ_API_KEY`: finisce nel JavaScript pubblicato, quindi è leggibile da chi visita il sito.
+
+## Stack
+
+- React + TanStack Router (SPA)
+- Vite
 - TypeScript
-- React
 - Tailwind CSS

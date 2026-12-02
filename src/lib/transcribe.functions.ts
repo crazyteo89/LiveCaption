@@ -1,5 +1,8 @@
 import { cleanSegments, cleanTimed, type WhisperSegment } from "./whisper-filter";
 
+export const MODEL = "whisper-large-v3";
+export const FALLBACK_MODEL = "whisper-large-v3-turbo";
+
 // Niente server su GitHub Pages: la chiamata a Groq parte dal browser, chiave iniettata in build.
 const validate = (d: { audio: string; mime: string; lang: string }) => {
   if (typeof d?.audio !== "string" || d.audio.length > 8_000_000) throw new Error("Audio non valido");
@@ -12,14 +15,19 @@ export const transcribeChunk = async ({ data: input }: { data: { audio: string; 
     if (!key) return { text: "", parts: [] as { text: string; start: number; end: number }[], req: { limit: 0, remaining: 0 }, limited: false, error: "Chiave Groq mancante" };
     const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0));
     const ext = data.mime.includes("mp4") ? "mp4" : data.mime.includes("ogg") ? "ogg" : "webm";
-    const form = new FormData();
-    form.append("file", new Blob([bytes], { type: data.mime }), `chunk.${ext}`);
-    form.append("model", "whisper-large-v3");
-    form.append("language", data.lang);
-    form.append("response_format", "verbose_json");
-    const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
-    });
+    // Se il modello completo ha finito la quota, si ripiega sul turbo per non fermare la trascrizione.
+    const call = (model: string) => {
+      const form = new FormData();
+      form.append("file", new Blob([bytes], { type: data.mime }), `chunk.${ext}`);
+      form.append("model", model);
+      form.append("language", data.lang);
+      form.append("response_format", "verbose_json");
+      return fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+        method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
+      });
+    };
+    let res = await call(MODEL);
+    if (res.status === 429) res = await call(FALLBACK_MODEL);
     const req = { limit: Number(res.headers.get("x-ratelimit-limit-requests") ?? 0), remaining: Number(res.headers.get("x-ratelimit-remaining-requests") ?? 0) };
     if (!res.ok) {
       const body = await res.text();

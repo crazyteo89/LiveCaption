@@ -32,4 +32,4 @@ use the editor.
 - Additions kept on top of the original pipeline: the usage indicator (src/lib/usage.ts) and the Whisper hallucination filter (src/lib/whisper-filter.ts, user confirmed it works well).
 - The transcript lives only in memory: a reload starts empty (user chose no autosave).
 - Line breaks are display-only (src/lib/line-break.ts): new line at a sentence end followed by a ≥700 ms pause, always after a ≥1.5 s pause, and at the first sentence end once a line passes ~220 chars (~3 lines). Pauses come from Whisper segment timings and the meter; the audio pipeline is untouched.
-- While a chunk records, browser SpeechRecognition shows a muted inline preview that Whisper's text replaces; preview is display-only, never in segs, copy or export, and its errors never affect recording.
+- While a chunk records, browser SpeechRecognition shows a muted inline preview that Whisper's text replaces; its errors never affect recording. Its text enters segs only as the last fallback, when Groq fails for that chunk even with turbo (user asked for this chain: full → turbo → browser), with a toast.

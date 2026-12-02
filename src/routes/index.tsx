@@ -191,7 +191,14 @@ function Index() {
     return t;
   };
 
-  const sendChunk = async (blob: Blob, at: number, quietMs: number, pauses: [number, number][], id: number) => {
+  // Ultima valvola: se Groq non risponde nemmeno col turbo, il blocco usa il testo del riconoscimento del browser.
+  const fromBrowser = (text: string, error: string, at: number, quietMs: number) => {
+    if (!text) { flash(error); return null; }
+    flash("Groq non disponibile: testo dal riconoscimento del browser");
+    return { pieces: [{ text, gapMs: 0, at }], quietMs };
+  };
+
+  const sendChunk = async (blob: Blob, at: number, quietMs: number, pauses: [number, number][], id: number, browserText: string) => {
     let result: { pieces: Piece[]; quietMs: number } | null = null;
     pendingRef.current++; setInterim("…");
     try {
@@ -199,9 +206,9 @@ function Index() {
       let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
       const r = await transcribe({ data: { audio: btoa(bin), mime: blob.type, lang: langRef.current.slice(0, 2) } });
       recordUsage((CHUNK_MS + OVERLAP_MS) / 1000, r.req, r.limited);
-      if (r.error) flash(r.error);
+      if (r.error) result = fromBrowser(browserText, r.error, at, quietMs);
       else result = { pieces: r.parts.length ? piecesFromParts(r.parts, pauses, 0, at) : [{ text: r.text, gapMs: 0, at }], quietMs };
-    } catch { flash("Errore di trascrizione"); }
+    } catch { result = fromBrowser(browserText, "Errore di trascrizione", at, quietMs); }
     finally {
       setResult(id, result);
       pendingRef.current--; if (!pendingRef.current) setInterim("");
@@ -225,7 +232,7 @@ function Index() {
       const prev = takePreview();
       if (parts.length && chunk.peak > 0.25) {
         if (prev) setPendingPrev((p) => ({ ...p, [id]: prev }));
-        void sendChunk(new Blob(parts, { type: rec.mimeType }), at, quietMs, chunk.pauses, id);
+        void sendChunk(new Blob(parts, { type: rec.mimeType }), at, quietMs, chunk.pauses, id, prev);
       } else setResult(id, null);
     };
     recsRef.current.add(rec); rec.start();

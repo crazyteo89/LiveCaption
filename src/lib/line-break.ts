@@ -1,13 +1,14 @@
 export const PAUSE_MS = 700;
 
-export type Line = { text: string; at: number };
+export type Line = { text: string; at: number; speaker?: number };
 
-export function appendText(lines: Line[], text: string, at: number, newLine: boolean): Line[] {
+export function appendText(lines: Line[], text: string, at: number, newLine: boolean, speaker?: number): Line[] {
   const t = text.trim();
   if (!t) return lines;
   const last = lines[lines.length - 1];
-  if (!last || newLine) return [...lines, { text: t, at }];
-  return [...lines.slice(0, -1), { ...last, text: `${last.text} ${t}` }];
+  const who = (s: number | undefined) => (s === undefined ? {} : { speaker: s });
+  if (!last || newLine) return [...lines, { text: t, at, ...who(speaker) }];
+  return [...lines.slice(0, -1), { ...last, text: `${last.text} ${t}`, ...who(last.speaker ?? speaker) }];
 }
 
 export type Timed = { text: string; start: number; end: number };
@@ -20,7 +21,7 @@ export const MIN_BREAK_CHARS = 60;
 export const MAX_LINE_CHARS = 330;
 const SENTENCE_END = /[.?!…]["»)]?$/;
 
-export type Piece = { text: string; gapMs: number; at: number };
+export type Piece = { text: string; gapMs: number; at: number; speaker?: number };
 
 /** Pezzi di testo con la pausa che li precede, ricavata dai tempi di Whisper e dal microfono. */
 export function piecesFromParts(parts: Timed[], pauses: [number, number][], gapAtStartMs: number, at: number): Piece[] {
@@ -36,7 +37,7 @@ export function piecesFromParts(parts: Timed[], pauses: [number, number][], gapA
 
 const sentences = (t: string) => t.match(/[^.?!…]+(?:[.?!…]+["»)]?)?\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
 
-/** A capo a fine frase (o su una riga già piena) se segue una pausa, sempre dopo una pausa lunga, e quando la riga è troppo lunga. */
+/** A capo a fine frase (o su una riga già piena) se segue una pausa, sempre dopo una pausa lunga, quando la riga è troppo lunga e quando cambia chi parla. */
 export function appendPieces(lines: Line[], pieces: Piece[]): Line[] {
   let out = lines;
   for (const piece of pieces) {
@@ -50,8 +51,9 @@ export function appendPieces(lines: Line[], pieces: Piece[]): Line[] {
         gap >= LONG_PAUSE_MS ||
         len >= MAX_LINE_CHARS ||
         (gap >= PAUSE_MS && (ends || len >= MIN_BREAK_CHARS)) ||
-        (ends && len >= LONG_LINE_CHARS);
-      out = appendText(out, s, piece.at, newLine);
+        (ends && len >= LONG_LINE_CHARS) ||
+        (piece.speaker !== undefined && last?.speaker !== undefined && piece.speaker !== last.speaker);
+      out = appendText(out, s, piece.at, newLine, piece.speaker);
     });
   }
   return out;

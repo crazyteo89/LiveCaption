@@ -63,6 +63,10 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-interim: var(--interim);
+  --color-speaker-1: var(--speaker-1);
+  --color-speaker-2: var(--speaker-2);
+  --color-speaker-3: var(--speaker-3);
+  --color-speaker-4: var(--speaker-4);
   --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -96,6 +100,11 @@
   --input: oklch(0.3 0.01 255);
   --ring: oklch(0.86 0.17 150 / 60%);
   --interim: oklch(0.72 0.05 160);
+  /* Un colore per interlocutore, leggibili sul fondo scuro */
+  --speaker-1: oklch(0.82 0.1 235);
+  --speaker-2: oklch(0.85 0.13 80);
+  --speaker-3: oklch(0.8 0.12 350);
+  --speaker-4: oklch(0.8 0.11 295);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);

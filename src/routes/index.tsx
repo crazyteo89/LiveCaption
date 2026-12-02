@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Download, Mic, Trash2, ChevronDown } from "lucide-react";
+import { Copy, Download, Mic, Trash2, ChevronDown, Users } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
+import { assignVoice, type Voices } from "@/lib/speakers";
+import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -26,7 +28,7 @@ const LANGS = [
   ["pt-BR", "Português (Brasil)"], ["nl-NL", "Nederlands"], ["pl-PL", "Polski"], ["ja-JP", "日本語"], ["zh-CN", "中文"],
 ] as const;
 
-type Seg = { text: string; at: number };
+type Seg = { text: string; at: number; speaker?: number };
 type Status = "idle" | "listening" | "denied" | "unsupported" | "error";
 
 const CHUNK_MS = 10000;
@@ -34,6 +36,9 @@ const CHUNK_MS = 10000;
 const OVERLAP_MS = 1000;
 
 type Chunk = { start: number; peak: number; pauses: [number, number][] };
+
+const SPEAKER_CLS = ["text-speaker-1", "text-speaker-2", "text-speaker-3", "text-speaker-4"];
+const noVoices = (): Voices => ({ centroids: [], counts: [] });
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -56,10 +61,16 @@ function Index() {
   const [usage, setUsage] = useState(0);
   const reqRef = useRef<{ limit: number; remaining: number } | undefined>(undefined);
   const logRef = useRef<UsageLog>([]);
+  // Voci: impronta della voce per pezzo, raggruppata in interlocutori (solo nel browser).
+  const [voicesOn, setVoicesOn] = useState(false);
+  const [voiceCount, setVoiceCount] = useState(0);
+  const voicesOnRef = useRef(false);
+  const voicesRef = useRef<Voices>(noVoices());
 
   const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
   useEffect(() => {
     try { logRef.current = JSON.parse(localStorage.getItem("lc-usage") ?? "[]"); } catch { logRef.current = []; }
+    if (localStorage.getItem("lc-voci") === "1") toggleVoices(true);
     refreshUsage();
     const id = setInterval(refreshUsage, 60_000);
     return () => clearInterval(id);
@@ -197,6 +208,31 @@ function Index() {
     return { pieces: [{ text, gapMs: 0, at }], quietMs };
   };
 
+  const toggleVoices = (on: boolean) => {
+    setVoicesOn(on); voicesOnRef.current = on;
+    try { localStorage.setItem("lc-voci", on ? "1" : "0"); } catch { /* ignore */ }
+    if (!on) return;
+    flash("Carico il riconoscimento delle voci…");
+    loadVoiceModel().then(() => flash("Voci pronte")).catch(() => { flash("Riconoscimento delle voci non disponibile"); setVoicesOn(false); voicesOnRef.current = false; });
+  };
+
+  // Assegna un interlocutore a ogni pezzo; se il modello non va, il testo arriva lo stesso senza colori.
+  const withVoices = async (blob: Blob, parts: { start: number; end: number }[], pieces: Piece[]) => {
+    if (!voicesOnRef.current || pieces.length !== parts.length) return pieces;
+    try {
+      const embs = await embedParts(blob, parts);
+      const out = pieces.map((p, i) => {
+        const e = embs[i];
+        if (!e) return p;
+        const r = assignVoice(voicesRef.current, e);
+        voicesRef.current = r.voices;
+        return { ...p, speaker: r.id };
+      });
+      setVoiceCount(voicesRef.current.centroids.length);
+      return out;
+    } catch { return pieces; }
+  };
+
   const sendChunk = async (blob: Blob, at: number, quietMs: number, pauses: [number, number][], id: number, browserText: string) => {
     let result: { pieces: Piece[]; quietMs: number } | null = null;
     pendingRef.current++; setInterim("…");
@@ -206,7 +242,7 @@ function Index() {
       const r = await transcribe({ data: { audio: btoa(bin), mime: blob.type, lang: langRef.current.slice(0, 2) } });
       recordUsage((CHUNK_MS + OVERLAP_MS) / 1000, r.req, r.limited);
       if (r.error) result = fromBrowser(browserText, r.error, at, quietMs);
-      else result = { pieces: r.parts.length ? piecesFromParts(r.parts, pauses, 0, at) : [{ text: r.text, gapMs: 0, at }], quietMs };
+      else result = { pieces: r.parts.length ? await withVoices(blob, r.parts, piecesFromParts(r.parts, pauses, 0, at)) : [{ text: r.text, gapMs: 0, at }], quietMs };
     } catch { result = fromBrowser(browserText, "Errore di trascrizione", at, quietMs); }
     finally {
       setResult(id, result);
@@ -262,7 +298,7 @@ function Index() {
   const toText = () => segs.map((s) => `- ${s.text}`).join("\n");
 
   const copy = async () => { if (!segs.length) return; await navigator.clipboard.writeText(toText()); flash("Copiato negli appunti"); };
-  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); setElapsed(0); startRef.current = Date.now(); };
+  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setVoiceCount(0); setElapsed(0); startRef.current = Date.now(); };
   const exportTxt = () => {
     if (!segs.length) return;
     const d = new Date();
@@ -336,7 +372,7 @@ function Index() {
             ) : (
               <>
                 {segs.map((s, i) => (
-                  <p key={i} className="mb-5 text-foreground/55">
+                  <p key={i} className={`mb-5 ${voiceCount > 1 && s.speaker !== undefined ? SPEAKER_CLS[s.speaker] : "text-foreground/55"}`}>
                     <span className="mr-2 text-primary/70">-</span>
                     {s.text}
                     {i === segs.length - 1 && tail}
@@ -362,6 +398,8 @@ function Index() {
             <span className="text-muted-foreground">/</span>
             <button onClick={() => setSize(Math.min(72, size + 4))} className="h-full rounded-r-full px-3 hover:bg-accent" aria-label="Ingrandisci testo">A+</button>
           </div>
+          <button onClick={() => toggleVoices(!voicesOn)} aria-pressed={voicesOn} title="Colora le frasi per interlocutore"
+            className={`${btn} ${voicesOn ? "border-primary text-primary" : ""}`}><Users className="h-4 w-4" />Voci</button>
           <button onClick={clear} disabled={empty} className={btn} aria-label="Cancella"><Trash2 className="h-4 w-4" /></button>
           <button onClick={copy} disabled={!segs.length} className={btn} aria-label="Copia"><Copy className="h-4 w-4" /></button>
           <button onClick={exportTxt} disabled={!segs.length} className={btn}><Download className="h-4 w-4" />Esporta .TXT</button>

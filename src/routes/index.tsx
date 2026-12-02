@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Download, Mic, Trash2, ChevronDown } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
-import { appendPieces, piecesFromParts, LONG_PAUSE_MS } from "@/lib/line-break";
+import { appendPieces, dropOverlap, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 
@@ -30,6 +30,10 @@ type Seg = { text: string; at: number };
 type Status = "idle" | "listening" | "denied" | "unsupported" | "error";
 
 const CHUNK_MS = 10000;
+// Ogni pezzo dura 1 s in più e si sovrappone al successivo: nessuna parola tagliata al confine.
+const OVERLAP_MS = 1000;
+
+type Chunk = { start: number; peak: number; pauses: [number, number][] };
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -70,16 +74,17 @@ function Index() {
   };
 
   const transcribe = transcribeChunk;
-  const recRef = useRef<MediaRecorder | null>(null);
+  const recsRef = useRef(new Set<MediaRecorder>());
   const wantRef = useRef(false);
   const langRef = useRef("it-IT");
-  const peakRef = useRef(0);
   const lastLoudRef = useRef(0);
-  // Pause sentite dal microfono nel pezzo in corso (secondi dall'inizio del pezzo).
+  // Pezzi in registrazione (due insieme durante la sovrapposizione), con volume e pause sentite.
   const quietSinceRef = useRef(0);
-  const chunkStartRef = useRef(0);
-  const pausesRef = useRef<[number, number][]>([]);
-  const prevSilentRef = useRef(true);
+  const activeRef = useRef(new Set<Chunk>());
+  // I risultati si applicano in ordine di pezzo, anche se Groq risponde in disordine.
+  const resultsRef = useRef(new Map<number, { pieces: Piece[]; quietMs: number } | null>());
+  const nextApplyRef = useRef(1);
+  const prevSpeechRef = useRef(false);
   const pendingRef = useRef(0);
   const startRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
@@ -130,11 +135,11 @@ function Index() {
       an.getByteFrequencyData(data);
       const lv = Array.from({ length: 9 }, (_, i) => (data[i + 1] ?? 0) / 255);
       const peak = Math.max(...lv);
-      peakRef.current = Math.max(peakRef.current, peak);
       const now = Date.now();
+      activeRef.current.forEach((c) => { c.peak = Math.max(c.peak, peak); });
       if (peak > 0.25) {
         const q = quietSinceRef.current;
-        if (q && now - q >= 300) pausesRef.current.push([(q - chunkStartRef.current) / 1000, (now - chunkStartRef.current) / 1000]);
+        if (q && now - q >= 300) activeRef.current.forEach((c) => c.pauses.push([(q - c.start) / 1000, (now - c.start) / 1000]));
         quietSinceRef.current = 0; lastLoudRef.current = now;
       } else if (!quietSinceRef.current) quietSinceRef.current = now;
     }, 50);
@@ -145,9 +150,19 @@ function Index() {
     loop();
   };
 
-  const addLines = (r: { text: string; parts: { text: string; start: number; end: number }[] }, at: number, gapMs: number, pauses: [number, number][]) => {
-    const pieces = r.parts.length ? piecesFromParts(r.parts, pauses, gapMs, at) : [{ text: r.text, gapMs, at }];
-    setSegs((prev) => appendPieces(prev, pieces));
+  const flushResults = () => {
+    const map = resultsRef.current;
+    while (map.has(nextApplyRef.current)) {
+      const r = map.get(nextApplyRef.current); map.delete(nextApplyRef.current); nextApplyRef.current++;
+      if (!r) { prevSpeechRef.current = false; continue; }
+      const contiguous = prevSpeechRef.current;
+      const pieces = r.pieces.map((p, i) => (i === 0 ? { ...p, gapMs: contiguous ? r.quietMs : LONG_PAUSE_MS } : p));
+      setSegs((prev) => appendPieces(prev, contiguous ? dropOverlap(prev[prev.length - 1]?.text ?? "", pieces) : pieces));
+      prevSpeechRef.current = true;
+    }
+  };
+  const setResult = (id: number, r: { pieces: Piece[]; quietMs: number } | null) => {
+    resultsRef.current.set(id, r); flushResults();
   };
 
   const startPreview = () => {
@@ -176,43 +191,46 @@ function Index() {
     return t;
   };
 
-  const sendChunk = async (blob: Blob, at: number, gapMs: number, pauses: [number, number][], id: number) => {
+  const sendChunk = async (blob: Blob, at: number, quietMs: number, pauses: [number, number][], id: number) => {
+    let result: { pieces: Piece[]; quietMs: number } | null = null;
     pendingRef.current++; setInterim("…");
     try {
       const buf = new Uint8Array(await blob.arrayBuffer());
       let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
       const r = await transcribe({ data: { audio: btoa(bin), mime: blob.type, lang: langRef.current.slice(0, 2) } });
-      recordUsage(CHUNK_MS / 1000, r.req, r.limited);
-      if (r.error) flash(r.error); else addLines(r, at, gapMs, pauses);
+      recordUsage((CHUNK_MS + OVERLAP_MS) / 1000, r.req, r.limited);
+      if (r.error) flash(r.error);
+      else result = { pieces: r.parts.length ? piecesFromParts(r.parts, pauses, 0, at) : [{ text: r.text, gapMs: 0, at }], quietMs };
     } catch { flash("Errore di trascrizione"); }
     finally {
+      setResult(id, result);
       pendingRef.current--; if (!pendingRef.current) setInterim("");
       setPendingPrev((p) => { const n = { ...p }; delete n[id]; return n; });
     }
   };
 
   const recordChunk = (stream: MediaStream) => {
-    if (!wantRef.current) return;
+    // Il timer del pezzo precedente non deve ripartire su un microfono già chiuso.
+    if (!wantRef.current || streamRef.current !== stream) return;
     const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const parts: Blob[] = []; const at = Math.floor((Date.now() - startRef.current) / 1000);
-    peakRef.current = 0; pausesRef.current = []; chunkStartRef.current = Date.now();
-    const gapMs = prevSilentRef.current ? LONG_PAUSE_MS : Date.now() - lastLoudRef.current;
+    const chunk: Chunk = { start: Date.now(), peak: 0, pauses: [] };
+    const id = ++chunkIdRef.current;
+    const quietMs = Date.now() - lastLoudRef.current;
+    activeRef.current.add(chunk);
     rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
     rec.onstop = () => {
-      const loud = peakRef.current > 0.25;
-      const pauses = pausesRef.current;
-      prevSilentRef.current = !loud;
-      const id = ++chunkIdRef.current;
+      activeRef.current.delete(chunk); recsRef.current.delete(rec);
       const prev = takePreview();
-      if (parts.length && loud) {
+      if (parts.length && chunk.peak > 0.25) {
         if (prev) setPendingPrev((p) => ({ ...p, [id]: prev }));
-        void sendChunk(new Blob(parts, { type: rec.mimeType }), at, gapMs, pauses, id);
-      }
-      if (wantRef.current) recordChunk(stream);
+        void sendChunk(new Blob(parts, { type: rec.mimeType }), at, quietMs, chunk.pauses, id);
+      } else setResult(id, null);
     };
-    recRef.current = rec; rec.start();
-    bgTimeout(() => rec.state === "recording" && rec.stop(), CHUNK_MS);
+    recsRef.current.add(rec); rec.start();
+    bgTimeout(() => recordChunk(stream), CHUNK_MS);
+    bgTimeout(() => rec.state === "recording" && rec.stop(), CHUNK_MS + OVERLAP_MS);
   };
 
   const start = async () => {
@@ -223,12 +241,12 @@ function Index() {
     } catch { setStatus("denied"); return; }
     if (segs.length === 0) startRef.current = Date.now();
     else startRef.current = Date.now() - elapsed * 1000;
-    wantRef.current = true; prevSilentRef.current = true;
+    wantRef.current = true; prevSpeechRef.current = false;
     try { recordChunk(stream); setStatus("listening"); startPreview(); } catch { setStatus("error"); }
   };
 
   const stop = () => {
-    wantRef.current = false; if (recRef.current?.state === "recording") recRef.current.stop();
+    wantRef.current = false; recsRef.current.forEach((r) => r.state === "recording" && r.stop());
     stopMeter(); setStatus("idle");
     const sr = srRef.current; srRef.current = null; try { sr?.stop(); } catch { /* ignore */ }
   };

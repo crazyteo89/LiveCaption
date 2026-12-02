@@ -47,3 +47,21 @@ export function appendPieces(lines: Line[], pieces: Piece[]): Line[] {
   }
   return out;
 }
+
+const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Toglie dall'inizio del nuovo pezzo le parole già scritte alla fine della riga precedente (blocchi sovrapposti). */
+export function dropOverlap(prevText: string, pieces: Piece[], maxWords = 8): Piece[] {
+  const first = pieces[0];
+  if (!first || !prevText) return pieces;
+  const tail = prevText.split(/\s+/).map(norm).filter(Boolean).slice(-maxWords);
+  const words = first.text.split(/\s+/).filter(Boolean);
+  const head = words.map(norm);
+  for (let k = Math.min(tail.length, head.length, maxWords); k >= 1; k--) {
+    const same = tail.slice(-k).every((w, i) => w === head[i]);
+    if (!same || (k === 1 && (head[0]?.length ?? 0) < 4)) continue;
+    const rest = words.slice(k).join(" ");
+    return rest ? [{ ...first, text: rest }, ...pieces.slice(1)] : pieces.slice(1);
+  }
+  return pieces;
+}

@@ -28,3 +28,18 @@ describe("a capo a fine frase", () => {
     expect(piecesFromParts(parts, [[1.9, 2.9]], 0, 10).map((x) => Math.round(x.gapMs))).toEqual([0, 1000]);
   });
 });
+
+import { dropOverlap } from "@/lib/line-break";
+describe("blocchi sovrapposti", () => {
+  const p = (text: string) => ({ text, gapMs: 0, at: 0 });
+  it("toglie le parole ripetute al confine", () =>
+    expect(dropOverlap("oggi parliamo della trascrizione", [p("della trascrizione automatica.")])[0]!.text).toBe("automatica."));
+  it("ignora punteggiatura e maiuscole", () =>
+    expect(dropOverlap("e poi siamo andati.", [p("Andati al mare")])[0]!.text).toBe("al mare"));
+  it("non toglie una sola parola corta in comune", () =>
+    expect(dropOverlap("io e", [p("e tu")])[0]!.text).toBe("e tu"));
+  it("lascia il testo se non c'è sovrapposizione", () =>
+    expect(dropOverlap("ciao a tutti", [p("oggi parliamo")])[0]!.text).toBe("oggi parliamo"));
+  it("scarta un pezzo tutto ripetuto", () =>
+    expect(dropOverlap("ciao a tutti", [p("a tutti"), p("oggi")]).map((x) => x.text)).toEqual(["oggi"]));
+});

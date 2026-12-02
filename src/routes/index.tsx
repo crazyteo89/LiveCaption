@@ -70,7 +70,8 @@ function Index() {
   const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
   useEffect(() => {
     try { logRef.current = JSON.parse(localStorage.getItem("lc-usage") ?? "[]"); } catch { logRef.current = []; }
-    if (localStorage.getItem("lc-voci") === "1") toggleVoices(true);
+    // Voci attive di default, salvo che l'utente le abbia spente.
+    if (localStorage.getItem("lc-voci") !== "0") toggleVoices(true);
     refreshUsage();
     const id = setInterval(refreshUsage, 60_000);
     return () => clearInterval(id);

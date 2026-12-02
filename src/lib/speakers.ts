@@ -39,11 +39,15 @@ export function assignVoice(voices: Voices, emb: Float32Array): { voices: Voices
 export const sliceAudio = (pcm: Float32Array, rate: number, start: number, end: number) =>
   pcm.subarray(Math.max(0, Math.floor(start * rate)), Math.min(pcm.length, Math.ceil(end * rate)));
 
-/** Testo per export e copia: con almeno due voci mette «Voce N:» (o «Voce sconosciuta:») a ogni cambio di parlante. */
-export function transcriptText(segs: { text: string; speaker?: number }[], voiceCount: number) {
+/** Nome mostrato per una voce: quello dato dall'utente, altrimenti «Voce N». */
+export const voiceName = (speaker: number, names: string[] = []) =>
+  speaker === UNKNOWN_VOICE ? "Voce sconosciuta" : names[speaker]?.trim() || `Voce ${speaker + 1}`;
+
+/** Testo per export e copia: con almeno due voci mette il nome (o «Voce sconosciuta:») a ogni cambio di parlante. */
+export function transcriptText(segs: { text: string; speaker?: number }[], voiceCount: number, names: string[] = []) {
   let last: number | undefined;
   return segs.map((s) => {
-    const label = voiceCount > 1 && s.speaker !== undefined && s.speaker !== last ? `${s.speaker === UNKNOWN_VOICE ? "Voce sconosciuta" : `Voce ${s.speaker + 1}`}: ` : "";
+    const label = voiceCount > 1 && s.speaker !== undefined && s.speaker !== last ? `${voiceName(s.speaker, names)}: ` : "";
     if (s.speaker !== undefined) last = s.speaker;
     return `- ${label}${s.text}`;
   }).join("\n");

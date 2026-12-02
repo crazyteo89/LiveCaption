@@ -5,8 +5,9 @@ import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, transcriptText, type Voices } from "@/lib/speakers";
+import { assignVoice, transcriptText, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
+import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -66,6 +67,10 @@ function Index() {
   const [voiceCount, setVoiceCount] = useState(0);
   const voicesOnRef = useRef(false);
   const voicesRef = useRef<Voices>(noVoices());
+  // Nomi dati alle voci dalla legenda: solo in memoria, le voci cambiano a ogni sessione.
+  const [names, setNames] = useState<string[]>([]);
+  const [editing, setEditing] = useState<number | null>(null);
+  const cancelEditRef = useRef(false);
 
   const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
   useEffect(() => {
@@ -296,10 +301,10 @@ function Index() {
 
   const changeLang = (l: string) => { setLang(l); langRef.current = l; };
 
-  const toText = () => transcriptText(segs, voiceCount);
+  const toText = () => transcriptText(segs, voiceCount, names);
 
   const copy = async () => { if (!segs.length) return; await navigator.clipboard.writeText(toText()); flash("Copiato negli appunti"); };
-  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setVoiceCount(0); setElapsed(0); startRef.current = Date.now(); };
+  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setVoiceCount(0); setNames([]); setEditing(null); setElapsed(0); startRef.current = Date.now(); };
   const exportTxt = () => {
     if (!segs.length) return;
     const d = new Date();
@@ -308,6 +313,11 @@ function Index() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url; a.download = `trascrizione-${d.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+
+  const saveName = (i: number, value: string) => {
+    if (!cancelEditRef.current) setNames((n) => { const next = [...n]; next[i] = value.trim(); return next; });
+    cancelEditRef.current = false; setEditing(null);
   };
 
   const listening = status === "listening";
@@ -355,6 +365,24 @@ function Index() {
       <main className="flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
           <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Trascrizione</span>
+          {voiceCount > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Voci rilevate">
+              {Array.from({ length: voiceCount }, (_, i) => editing === i ? (
+                <Input key={i} autoFocus defaultValue={names[i] ?? ""} placeholder={`Voce ${i + 1}`} aria-label={`Nome della voce ${i + 1}`}
+                  onBlur={(e) => saveName(i, e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") { cancelEditRef.current = true; e.currentTarget.blur(); }
+                  }}
+                  className={`h-7 w-36 rounded-full px-3 text-xs md:text-xs ${SPEAKER_CLS[i]}`} />
+              ) : (
+                <button key={i} onClick={() => setEditing(i)} title="Clic per dare un nome a questa voce"
+                  className={`inline-flex h-7 items-center rounded-full border border-border bg-secondary px-3 text-xs font-medium transition hover:bg-accent ${SPEAKER_CLS[i]}`}>
+                  {voiceName(i, names)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6">
           <div className="mx-auto max-w-4xl" style={{ fontSize: size, lineHeight: 1.4 }}>

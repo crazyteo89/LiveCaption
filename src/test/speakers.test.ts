@@ -38,4 +38,6 @@ describe("testo esportato", () => {
   it("voce sconosciuta etichettata, poi la voce riprende la sua", () =>
     expect(transcriptText([{ text: "a", speaker: 0 }, { text: "b", speaker: -1 }, { text: "c", speaker: -1 }, { text: "d", speaker: 0 }], 4))
       .toBe("- Voce 1: a\n- Voce sconosciuta: b\n- c\n- Voce 1: d"));
+  it("usa i nomi dati alle voci, «Voce N» se vuoto", () =>
+    expect(transcriptText(segs, 2, ["Luca", " "])).toBe("- Luca: a\n- b\n- Voce 2: c\n- d\n- Luca: e"));
 });

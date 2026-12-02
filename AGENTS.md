@@ -1,0 +1,35 @@
+<!-- LOVABLE:BEGIN -->
+> [!IMPORTANT]
+> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
+> published git history — force pushing, or rebasing/amending/squashing commits
+> that are already pushed — as it rewrites history on Lovable's side and the
+> user will likely lose their project history.
+>
+> Commits you push to the connected branch sync back to Lovable and show up in
+> the editor, so keep the branch in a working state.
+
+## What Lovable manages
+
+Rules outside this block are the project's own. Change the pieces below in
+Lovable, not by hand. With the [Lovable MCP](https://mcp.lovable.dev)
+connected, `send_message` asks Lovable to do it; otherwise ask the user to
+use the editor.
+
+- **Database.** Do not add or edit `supabase/migrations/` or `drizzle/`.
+  Ask Lovable to change the schema.
+- **Generated files.** Do not edit a file whose header says it is automatically
+  generated.
+- **AI gateway.** Keep model calls on Lovable's gateway, and keep
+  `LOVABLE_API_KEY` out of browser code.
+- **Connectors.** Lovable provides native connectors. `list_connectors` shows
+  which are enabled; `add_connector` only returns the dashboard link. When a
+  connector is enabled, calls go through the connector gateway and need
+  `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
+  own key and store it in Secrets.
+- **Secrets.** Lovable manages them. Do not put secret values in the repo.
+<!-- LOVABLE:END -->
+- Transcription uses Groq Whisper via src/lib/transcribe.functions.ts (GROQ_API_KEY server-side) with the original pipeline: fixed 10 s MediaRecorder chunks (user chose longer chunks for quality), getUserMedia({ audio: true }), no prompt, no RMS gating changes. Why: the user found later tweaks to audio capture, chunking, prompts and filtering lowered quality; do not reintroduce them without asking. Web Worker timers are allowed only to keep the existing meter sampling and chunk boundaries running in background tabs, without changing the audio algorithm.
+- Additions kept on top of the original pipeline: the usage indicator (src/lib/usage.ts) and the Whisper hallucination filter (src/lib/whisper-filter.ts, user confirmed it works well).
+- The transcript lives only in memory: a reload starts empty (user chose no autosave).
+- Line breaks are display-only (src/lib/line-break.ts): a chunk's text joins the last line unless the previous chunk was silent or the meter saw ≥700 ms of quiet at the chunk start; the audio pipeline is untouched.
+- While a chunk records, browser SpeechRecognition shows a muted inline preview that Whisper's text replaces; preview is display-only, never in segs, copy or export, and its errors never affect recording.

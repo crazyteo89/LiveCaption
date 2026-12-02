@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Download, Mic, Trash2, ChevronDown } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, piecesFromParts, LONG_PAUSE_MS } from "@/lib/line-break";
-import { quotaFresh, usageRatio, type ReqQuota, type UsageLog } from "@/lib/usage";
+import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 
 export const Route = createFileRoute("/")({
@@ -50,31 +50,22 @@ function Index() {
   const [level, setLevel] = useState<number[]>(Array(9).fill(0));
   const [toast, setToast] = useState("");
   const [usage, setUsage] = useState(0);
-  const [usageTip, setUsageTip] = useState("");
-  const reqRef = useRef<ReqQuota | undefined>(undefined);
+  const reqRef = useRef<{ limit: number; remaining: number } | undefined>(undefined);
   const logRef = useRef<UsageLog>([]);
 
-  const refreshUsage = () => {
-    const now = Date.now(); const q = reqRef.current;
-    setUsage(usageRatio(logRef.current, now, q));
-    setUsageTip(quotaFresh(q, now)
-      ? `Consumo globale del piano gratuito: ${q.limit - q.remaining}/${q.limit} richieste oggi`
-      : "Consumo stimato da questo browser (il dato globale arriva dalla prossima trascrizione)");
-  };
+  const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
   useEffect(() => {
     try { logRef.current = JSON.parse(localStorage.getItem("lc-usage") ?? "[]"); } catch { logRef.current = []; }
-    try { reqRef.current = JSON.parse(localStorage.getItem("lc-quota") ?? "null") ?? undefined; } catch { reqRef.current = undefined; }
     refreshUsage();
     const id = setInterval(refreshUsage, 60_000);
     return () => clearInterval(id);
   }, []);
-  const recordUsage = (sec: number, req: ReqQuota, limited: boolean) => {
+  const recordUsage = (sec: number, req: { limit: number; remaining: number }, limited: boolean) => {
     const now = Date.now();
     logRef.current = [...logRef.current.filter((e) => now - e.t < 86400_000), { t: now, sec }];
     localStorage.setItem("lc-usage", JSON.stringify(logRef.current));
     if (req.limit > 0) reqRef.current = req;
-    if (limited) reqRef.current = { limit: 1, remaining: 0, resetAt: Math.max(req.resetAt, now + 60_000) };
-    if (reqRef.current) localStorage.setItem("lc-quota", JSON.stringify(reqRef.current));
+    if (limited) reqRef.current = { limit: 1, remaining: 0 };
     refreshUsage();
   };
 
@@ -289,7 +280,7 @@ function Index() {
                 style={{ height: `${Math.max(4, Math.min(28, 4 + v * 30))}px` }} />
             ))}
           </div>
-          <div className="hidden items-center gap-2 md:flex" title={usageTip}>
+          <div className="hidden items-center gap-2 md:flex" title="Consumo stimato del piano gratuito (ultima ora / giorno)">
             <span className="text-xs text-muted-foreground">Consumo</span>
             <div className="h-1.5 w-16 overflow-hidden rounded-full bg-secondary">
               <div className={`h-full rounded-full ${usage >= 0.9 ? "bg-destructive" : usage >= 0.7 ? "bg-yellow-500" : "bg-primary"}`} style={{ width: `${Math.max(2, usage * 100)}%` }} />

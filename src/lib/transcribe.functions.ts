@@ -1,5 +1,4 @@
 import { cleanSegments, cleanTimed, type WhisperSegment } from "./whisper-filter";
-import { parseReset } from "./usage";
 
 // Niente server su GitHub Pages: la chiamata a Groq parte dal browser, chiave iniettata in build.
 const validate = (d: { audio: string; mime: string; lang: string }) => {
@@ -10,7 +9,7 @@ const validate = (d: { audio: string; mime: string; lang: string }) => {
 export const transcribeChunk = async ({ data: input }: { data: { audio: string; mime: string; lang: string } }) => {
     const data = validate(input);
     const key = import.meta.env["VITE_GROQ_API_KEY"] as string | undefined;
-    if (!key) return { text: "", parts: [] as { text: string; start: number; end: number }[], req: { limit: 0, remaining: 0, resetAt: 0 }, limited: false, error: "Chiave Groq mancante" };
+    if (!key) return { text: "", parts: [] as { text: string; start: number; end: number }[], req: { limit: 0, remaining: 0 }, limited: false, error: "Chiave Groq mancante" };
     const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0));
     const ext = data.mime.includes("mp4") ? "mp4" : data.mime.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
@@ -21,9 +20,7 @@ export const transcribeChunk = async ({ data: input }: { data: { audio: string; 
     const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
     });
-    const h = (k: string) => res.headers.get(k);
-    const wait = res.status === 429 ? Number(h("retry-after") ?? 0) * 1000 : 0;
-    const req = { limit: Number(h("x-ratelimit-limit-requests") ?? 0), remaining: Number(h("x-ratelimit-remaining-requests") ?? 0), resetAt: Date.now() + Math.max(wait, parseReset(h("x-ratelimit-reset-requests"))) };
+    const req = { limit: Number(res.headers.get("x-ratelimit-limit-requests") ?? 0), remaining: Number(res.headers.get("x-ratelimit-remaining-requests") ?? 0) };
     if (!res.ok) {
       const body = await res.text();
       console.error(`Groq failed [${res.status}]: ${body}`);

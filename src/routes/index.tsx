@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Download, Mic, Trash2, ChevronDown } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
-import { appendPieces, dropOverlap, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
+import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 
@@ -79,7 +79,7 @@ function Index() {
   const langRef = useRef("it-IT");
   const lastLoudRef = useRef(0);
   // Pezzi in registrazione (due insieme durante la sovrapposizione), con volume e pause sentite.
-  const quietSinceRef = useRef(0);
+  const pauseRef = useRef(pauseDetector());
   const activeRef = useRef(new Set<Chunk>());
   // I risultati si applicano in ordine di pezzo, anche se Groq risponde in disordine.
   const resultsRef = useRef(new Map<number, { pieces: Piece[]; quietMs: number } | null>());
@@ -129,6 +129,7 @@ function Index() {
     const an = ctx.createAnalyser(); an.fftSize = 64;
     ctx.createMediaStreamSource(stream).connect(an);
     ctxRef.current = ctx;
+    pauseRef.current = pauseDetector();
     const data = new Uint8Array(an.frequencyBinCount);
     // Il volume che decide l'invio non dipende dal disegno, fermo in secondo piano.
     sampleRef.current = bgInterval(() => {
@@ -137,11 +138,9 @@ function Index() {
       const peak = Math.max(...lv);
       const now = Date.now();
       activeRef.current.forEach((c) => { c.peak = Math.max(c.peak, peak); });
-      if (peak > 0.25) {
-        const q = quietSinceRef.current;
-        if (q && now - q >= 300) activeRef.current.forEach((c) => c.pauses.push([(q - c.start) / 1000, (now - c.start) / 1000]));
-        quietSinceRef.current = 0; lastLoudRef.current = now;
-      } else if (!quietSinceRef.current) quietSinceRef.current = now;
+      const { loud, pause } = pauseRef.current(peak, now);
+      if (pause) activeRef.current.forEach((c) => c.pauses.push([(pause[0] - c.start) / 1000, (now - c.start) / 1000]));
+      if (loud) lastLoudRef.current = now;
     }, 50);
     const loop = () => {
       setLevel(Array.from({ length: 9 }, (_, i) => (data[i + 1] ?? 0) / 255));

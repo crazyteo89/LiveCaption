@@ -9,9 +9,14 @@ const HALLUCINATIONS = [
   /^(ciao|buonasera|amen)[.!]*$/i,
 ];
 
+// Esempio punteggiato per far mettere a Whisper punti e virgole in italiano (scelto da Matteo).
+export const PUNCTUATION_PROMPT_IT = "Buongiorno a tutti. Oggi, come previsto, parliamo del progetto: cosa abbiamo fatto e cosa resta da fare? Vediamolo insieme.";
+const fold = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 export function isHallucination(text: string): boolean {
   const t = text.trim();
-  return !t || HALLUCINATIONS.some((r) => r.test(t));
+  // Sul silenzio Whisper può ripetere il prompt.
+  return !t || HALLUCINATIONS.some((r) => r.test(t)) || (t.length > 10 && fold(PUNCTUATION_PROMPT_IT).includes(fold(t)));
 }
 
 export function cleanTimed(segs: WhisperSegment[]): TimedText[] {

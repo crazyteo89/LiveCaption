@@ -21,3 +21,22 @@ describe("ripiego sul modello turbo", () => {
     expect(r.limited).toBe(false);
   });
 });
+
+import { PUNCTUATION_PROMPT_IT, isHallucination } from "@/lib/whisper-filter";
+describe("prompt di punteggiatura", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  const prompt = (f: ReturnType<typeof vi.fn>) => f.mock.calls.map((c) => (c[1].body as FormData).get("prompt"))[0];
+  it("lo manda solo in italiano", async () => {
+    vi.stubEnv("VITE_GROQ_API_KEY", "k");
+    const f = vi.fn(async () => ok()); vi.stubGlobal("fetch", f);
+    await transcribeChunk({ data });
+    expect(prompt(f)).toBe(PUNCTUATION_PROMPT_IT);
+    const g = vi.fn(async () => ok()); vi.stubGlobal("fetch", g);
+    await transcribeChunk({ data: { ...data, lang: "en" } });
+    expect(prompt(g)).toBeNull();
+  });
+  it("scarta il prompt ripetuto sul silenzio", () => {
+    expect(isHallucination("Oggi, come previsto, parliamo del progetto.")).toBe(true);
+    expect(isHallucination("Oggi parliamo di altro.")).toBe(false);
+  });
+});

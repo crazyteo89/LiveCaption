@@ -1,4 +1,4 @@
-import { cleanSegments, cleanTimed, type WhisperSegment } from "./whisper-filter";
+import { cleanSegments, cleanTimed, PUNCTUATION_PROMPT_IT, type WhisperSegment } from "./whisper-filter";
 
 export const MODEL = "whisper-large-v3";
 export const FALLBACK_MODEL = "whisper-large-v3-turbo";
@@ -22,6 +22,7 @@ export const transcribeChunk = async ({ data: input }: { data: { audio: string; 
       form.append("model", model);
       form.append("language", data.lang);
       form.append("response_format", "verbose_json");
+      if (data.lang === "it") form.append("prompt", PUNCTUATION_PROMPT_IT);
       return fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
         method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
       });

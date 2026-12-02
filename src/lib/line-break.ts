@@ -15,6 +15,9 @@ export type Timed = { text: string; start: number; end: number };
 // Oltre questa pausa si va sempre a capo; una riga così lunga (~3 righe) si chiude al primo punto.
 export const LONG_PAUSE_MS = 1500;
 export const LONG_LINE_CHARS = 220;
+// Senza punteggiatura: a capo sulla pausa se la riga ha almeno una riga di testo, e comunque oltre ~5 righe.
+export const MIN_BREAK_CHARS = 60;
+export const MAX_LINE_CHARS = 330;
 const SENTENCE_END = /[.?!…]["»)]?$/;
 
 export type Piece = { text: string; gapMs: number; at: number };
@@ -33,7 +36,7 @@ export function piecesFromParts(parts: Timed[], pauses: [number, number][], gapA
 
 const sentences = (t: string) => t.match(/[^.?!…]+(?:[.?!…]+["»)]?)?\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
 
-/** A capo a fine frase se segue una pausa, sempre dopo una pausa lunga, e a fine frase se la riga è già lunga. */
+/** A capo a fine frase (o su una riga già piena) se segue una pausa, sempre dopo una pausa lunga, e quando la riga è troppo lunga. */
 export function appendPieces(lines: Line[], pieces: Piece[]): Line[] {
   let out = lines;
   for (const piece of pieces) {
@@ -41,11 +44,35 @@ export function appendPieces(lines: Line[], pieces: Piece[]): Line[] {
       const gap = i === 0 ? piece.gapMs : 0;
       const last = out[out.length - 1];
       const ends = !!last && SENTENCE_END.test(last.text);
-      const newLine = !last || gap >= LONG_PAUSE_MS || (ends && (gap >= PAUSE_MS || last.text.length >= LONG_LINE_CHARS));
+      const len = last?.text.length ?? 0;
+      const newLine =
+        !last ||
+        gap >= LONG_PAUSE_MS ||
+        len >= MAX_LINE_CHARS ||
+        (gap >= PAUSE_MS && (ends || len >= MIN_BREAK_CHARS)) ||
+        (ends && len >= LONG_LINE_CHARS);
       out = appendText(out, s, piece.at, newLine);
     });
   }
   return out;
+}
+
+/** Pause dal microfono con soglia relativa al rumore di fondo: serve solo agli a capo, non all'invio. */
+export function pauseDetector(minMs = 300) {
+  let floor = 1, top = 0, quietSince: number | null = null, heard = false;
+  return (peak: number, now: number): { loud: boolean; pause: [number, number] | null } => {
+    floor = peak < floor ? peak : floor + (peak - floor) * 0.002;
+    top = peak > top ? peak : top + (peak - top) * 0.002;
+    const loud = top - floor > 0.1 && peak > floor + (top - floor) * 0.35;
+    if (!loud) {
+      if (heard && quietSince === null) quietSince = now;
+      return { loud, pause: null };
+    }
+    const q = quietSince;
+    quietSince = null;
+    heard = true;
+    return { loud, pause: q !== null && now - q >= minMs ? [q, now] : null };
+  };
 }
 
 const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

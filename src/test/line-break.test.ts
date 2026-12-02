@@ -23,6 +23,15 @@ describe("a capo a fine frase", () => {
     const long = `${"parola ".repeat(35).trim()}.`;
     expect(appendPieces([], [p(`${long} Poi continua`)]).map((l) => l.text)).toEqual([long, "Poi continua"]);
   });
+  it("senza punteggiatura va a capo sulla pausa se la riga è piena", () => {
+    const line = "parola ".repeat(10).trim();
+    expect(appendPieces([], [p(line), p("poi continua", 800)])).toHaveLength(2);
+  });
+  it("senza punteggiatura e senza pause spezza le righe troppo lunghe", () => {
+    const lines = appendPieces([], Array.from({ length: 12 }, () => p("parola ".repeat(5).trim())));
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.every((l) => l.text.length <= 330 + 40)).toBe(true);
+  });
   it("usa le pause del microfono tra due frasi", () => {
     const parts = [{ text: "Prima.", start: 0, end: 2 }, { text: "Seconda", start: 2.1, end: 4 }];
     expect(piecesFromParts(parts, [[1.9, 2.9]], 0, 10).map((x) => Math.round(x.gapMs))).toEqual([0, 1000]);
@@ -42,4 +51,18 @@ describe("blocchi sovrapposti", () => {
     expect(dropOverlap("ciao a tutti", [p("oggi parliamo")])[0]!.text).toBe("oggi parliamo"));
   it("scarta un pezzo tutto ripetuto", () =>
     expect(dropOverlap("ciao a tutti", [p("a tutti"), p("oggi")]).map((x) => x.text)).toEqual(["oggi"]));
+});
+
+import { pauseDetector } from "@/lib/line-break";
+describe("pause dal microfono", () => {
+  const run = (levels: number[]) => {
+    const d = pauseDetector();
+    return levels.map((v, i) => d(v, i * 50).pause).filter(Boolean);
+  };
+  it("trova la pausa anche con rumore di fondo alto", () => {
+    const voice = Array(20).fill(0.8), noise = Array(10).fill(0.45);
+    expect(run([...noise, ...voice, ...noise, ...voice])).toEqual([[1500, 2000]]);
+  });
+  it("ignora i silenzi troppo brevi", () =>
+    expect(run([...Array(10).fill(0.1), ...Array(10).fill(0.7), 0.1, 0.1, ...Array(10).fill(0.7)])).toEqual([]));
 });

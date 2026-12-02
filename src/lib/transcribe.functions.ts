@@ -14,7 +14,7 @@ export const transcribeChunk = async ({ data: input }: { data: { audio: string; 
     const ext = data.mime.includes("mp4") ? "mp4" : data.mime.includes("ogg") ? "ogg" : "webm";
     const form = new FormData();
     form.append("file", new Blob([bytes], { type: data.mime }), `chunk.${ext}`);
-    form.append("model", "whisper-large-v3-turbo");
+    form.append("model", "whisper-large-v3");
     form.append("language", data.lang);
     form.append("response_format", "verbose_json");
     const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {

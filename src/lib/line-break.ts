@@ -2,11 +2,6 @@ export const PAUSE_MS = 700;
 
 export type Line = { text: string; at: number };
 
-/** Una nuova riga parte solo se prima del pezzo c'è stato silenzio. */
-export function startsNewLine(prevChunkSilent: boolean, quietMsAtStart: number): boolean {
-  return prevChunkSilent || quietMsAtStart >= PAUSE_MS;
-}
-
 export function appendText(lines: Line[], text: string, at: number, newLine: boolean): Line[] {
   const t = text.trim();
   if (!t) return lines;
@@ -17,14 +12,38 @@ export function appendText(lines: Line[], text: string, at: number, newLine: boo
 
 export type Timed = { text: string; start: number; end: number };
 
-/** Divide il testo di un pezzo nei punti in cui c'è stata una pausa (secondi dall'inizio del pezzo). */
-export function splitAtPauses(parts: Timed[], pauses: [number, number][]): string[] {
-  const out: string[] = [];
-  parts.forEach((p, i) => {
+// Oltre questa pausa si va sempre a capo; una riga così lunga (~3 righe) si chiude al primo punto.
+export const LONG_PAUSE_MS = 1500;
+export const LONG_LINE_CHARS = 220;
+const SENTENCE_END = /[.?!…]["»)]?$/;
+
+export type Piece = { text: string; gapMs: number; at: number };
+
+/** Pezzi di testo con la pausa che li precede, ricavata dai tempi di Whisper e dal microfono. */
+export function piecesFromParts(parts: Timed[], pauses: [number, number][], gapAtStartMs: number, at: number): Piece[] {
+  return parts.map((p, i) => {
     const prev = parts[i - 1];
-    const gap = prev && (p.start - prev.end >= PAUSE_MS / 1000 ||
-      pauses.some(([s, e]) => e >= prev.end - 0.5 && s <= p.start + 0.5));
-    if (!out.length || gap) out.push(p.text); else out[out.length - 1] += ` ${p.text}`;
+    if (!prev) return { text: p.text, gapMs: gapAtStartMs, at: at + Math.floor(p.start) };
+    const quiet = pauses
+      .filter(([s, e]) => e >= prev.end - 0.5 && s <= p.start + 0.5)
+      .reduce((m, [s, e]) => Math.max(m, e - s), 0);
+    return { text: p.text, gapMs: Math.max(p.start - prev.end, quiet) * 1000, at: at + Math.floor(p.start) };
   });
-  return out.map((t) => t.trim()).filter(Boolean);
+}
+
+const sentences = (t: string) => t.match(/[^.?!…]+(?:[.?!…]+["»)]?)?\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+
+/** A capo a fine frase se segue una pausa, sempre dopo una pausa lunga, e a fine frase se la riga è già lunga. */
+export function appendPieces(lines: Line[], pieces: Piece[]): Line[] {
+  let out = lines;
+  for (const piece of pieces) {
+    sentences(piece.text).forEach((s, i) => {
+      const gap = i === 0 ? piece.gapMs : 0;
+      const last = out[out.length - 1];
+      const ends = !!last && SENTENCE_END.test(last.text);
+      const newLine = !last || gap >= LONG_PAUSE_MS || (ends && (gap >= PAUSE_MS || last.text.length >= LONG_LINE_CHARS));
+      out = appendText(out, s, piece.at, newLine);
+    });
+  }
+  return out;
 }

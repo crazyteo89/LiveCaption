@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Download, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
+import { ArrowDown, Copy, Download, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 import { assignVoice, forgetSpeaker, removeVoice, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
+import { nextFollow } from "@/lib/follow-scroll";
 import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/")({
@@ -55,7 +56,7 @@ function Index() {
   const liveInterimRef = useRef("");
   const srRef = useRef<{ stop: () => void; abort: () => void } | null>(null);
   const chunkIdRef = useRef(0);
-  const [size, setSize] = useState(32);
+  const [size, setSize] = useState(18);
   const [elapsed, setElapsed] = useState(0);
   const [level, setLevel] = useState<number[]>(Array(9).fill(0));
   const [toast, setToast] = useState("");
@@ -110,6 +111,10 @@ function Index() {
   const rafRef = useRef(0);
   const sampleRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Segue il testo nuovo solo finché l'utente resta in fondo.
+  const followRef = useRef(true);
+  const lastTopRef = useRef(0);
+  const [follow, setFollow] = useState(true);
 
   useEffect(() => {
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices) setStatus("unsupported");
@@ -128,8 +133,20 @@ function Index() {
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el && followRef.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [segs, interim, size, live, pendingPrev]);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const f = nextFollow(followRef.current, el.scrollTop, lastTopRef.current, el.scrollHeight, el.clientHeight);
+    lastTopRef.current = el.scrollTop;
+    if (f !== followRef.current) { followRef.current = f; setFollow(f); }
+  };
+  const toBottom = () => {
+    followRef.current = true; setFollow(true);
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  };
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(""), 1800); };
 
@@ -305,7 +322,7 @@ function Index() {
   const toText = () => transcriptText(segs, voiceCount, names);
 
   const copy = async () => { if (!segs.length) return; await navigator.clipboard.writeText(toText()); flash("Copiato negli appunti"); };
-  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null); setElapsed(0); startRef.current = Date.now(); };
+  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null); setElapsed(0); startRef.current = Date.now(); followRef.current = true; setFollow(true); };
   const exportTxt = () => {
     if (!segs.length) return;
     const d = new Date();
@@ -373,7 +390,7 @@ function Index() {
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-card">
+      <main className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
           <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Trascrizione</span>
           {voiceCount > 1 && (
@@ -398,7 +415,7 @@ function Index() {
             </div>
           )}
         </div>
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6">
+        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6">
           <div className="mx-auto max-w-4xl" style={{ fontSize: size, lineHeight: 1.4 }}>
             {empty ? (
               <div className="flex h-full flex-col items-center justify-center pt-[12vh] text-center text-base text-muted-foreground">
@@ -428,6 +445,11 @@ function Index() {
             )}
           </div>
         </div>
+        {!follow && !empty && (
+          <button onClick={toBottom} className={`${btn} absolute bottom-4 left-1/2 -translate-x-1/2 shadow-lg`}>
+            <ArrowDown className="h-4 w-4" />Torna in fondo
+          </button>
+        )}
       </main>
 
       <footer className="flex justify-center pb-1">

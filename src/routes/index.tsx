@@ -44,7 +44,7 @@ const OVERLAP_MS = 1000;
 
 type Chunk = { start: number; peak: number; pauses: [number, number][] };
 
-const SPEAKER_CLS = ["text-speaker-1", "text-speaker-2", "text-speaker-3", "text-speaker-4"];
+const SPEAKER_CLS = ["text-speaker-1", "text-speaker-2", "text-speaker-3", "text-speaker-4", "text-speaker-5", "text-speaker-6"];
 const noVoices = (): Voices => ({ centroids: [], counts: [] });
 const VOICES_KEY = "lc-voci-salvate";
 

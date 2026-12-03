@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
+import { MAX_VOICES, assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -11,10 +11,17 @@ const run = (embs: Float32Array[]) => {
 describe("raggruppamento delle voci", () => {
   it("riconosce la stessa voce e ne apre una nuova se diversa", () =>
     expect(run([v(1, 0, 0), v(0.9, 0.1, 0), v(0, 1, 0), v(0.95, 0, 0.1), v(0.1, 0.9, 0)])).toEqual([0, 0, 1, 0, 1]));
+  // Una voce per asse, fino al massimo, più un asse libero per la voce in più.
+  const axis = (i: number, len = MAX_VOICES + 1) => Float32Array.from({ length: len }, (_, k) => (k === i ? 1 : 0));
+  const full = Array.from({ length: MAX_VOICES }, (_, i) => axis(i));
+  const ids = Array.from({ length: MAX_VOICES }, (_, i) => i);
+  it("tiene fino a 6 voci", () => expect(MAX_VOICES).toBe(6));
   it("oltre il massimo una voce diversa resta sconosciuta", () =>
-    expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0, 0, 0, 0.2, 1)])).toEqual([0, 1, 2, 3, -1]));
-  it("oltre il massimo una voce simile va ancora alla sua", () =>
-    expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0.1, 0.9, 0, 0, 0.1)])).toEqual([0, 1, 2, 3, 1]));
+    expect(run([...full, axis(MAX_VOICES)])).toEqual([...ids, -1]));
+  it("oltre il massimo una voce simile va ancora alla sua", () => {
+    const near = axis(1); near[MAX_VOICES] = 0.1;
+    expect(run([...full, near])).toEqual([...ids, 1]);
+  });
   it("una voce cancellata libera lo slot, le altre tengono il numero", () => {
     let voices: Voices = { centroids: [], counts: [] };
     for (const e of [v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0)]) voices = assignVoice(voices, e).voices;
@@ -33,6 +40,14 @@ describe("raggruppamento delle voci", () => {
     expect(back.voices.counts).toEqual([3, 0, 1]);
     expect(back.names).toEqual(["Anna", "", "Luca"]);
     expect(voiceIds(back.voices)).toEqual([0, 2]);
+  });
+  it("le voci salvate con 4 slot si caricano e lasciano posto a 2 nuove", () => {
+    const four: Voices = { centroids: [v(1, 0, 0, 0, 0, 0), v(0, 1, 0, 0, 0, 0), v(0, 0, 1, 0, 0, 0), v(0, 0, 0, 1, 0, 0)], counts: [1, 1, 1, 1] };
+    const { voices } = parseVoices(serializeVoices(four, ["A", "B", "C", "D"]));
+    expect(voiceIds(voices)).toEqual([0, 1, 2, 3]);
+    const r = assignVoice(voices, v(0, 0, 0, 0, 1, 0));
+    expect(r.id).toBe(4);
+    expect(assignVoice(r.voices, v(0, 0, 0, 0, 0, 1)).id).toBe(5);
   });
   it("dati salvati assenti o rovinati = nessuna voce", () => {
     expect(parseVoices(null).voices.centroids).toEqual([]);

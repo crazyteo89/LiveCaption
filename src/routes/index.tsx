@@ -9,6 +9,11 @@ import { assignVoice, forgetSpeaker, removeVoice, transcriptText, voiceIds, voic
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
 import { Input } from "@/components/ui/input";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -72,6 +77,7 @@ function Index() {
   // Nomi dati alle voci dalla legenda: solo in memoria, le voci cambiano a ogni sessione.
   const [names, setNames] = useState<string[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
   const cancelEditRef = useRef(false);
 
   const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
@@ -322,7 +328,12 @@ function Index() {
   const toText = () => transcriptText(segs, voiceCount, names);
 
   const copy = async () => { if (!segs.length) return; await navigator.clipboard.writeText(toText()); flash("Copiato negli appunti"); };
-  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null); setElapsed(0); startRef.current = Date.now(); followRef.current = true; setFollow(true); };
+  // Svuota il testo; con keepVoices restano impronte e nomi, così le voci vengono riconosciute ancora.
+  const clear = (keepVoices: boolean) => {
+    setSegs([]); setInterim(""); takePreview(); setPendingPrev({});
+    if (!keepVoices) { voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null); }
+    setElapsed(0); startRef.current = Date.now(); followRef.current = true; setFollow(true);
+  };
   const exportTxt = () => {
     if (!segs.length) return;
     const d = new Date();
@@ -465,11 +476,26 @@ function Index() {
           </div>
           <button onClick={() => toggleVoices(!voicesOn)} aria-pressed={voicesOn} title="Colora le frasi per interlocutore"
             className={`${btn} ${voicesOn ? "border-primary text-primary" : ""}`}><Users className="h-4 w-4" />Voci</button>
-          <button onClick={clear} disabled={empty} className={btn} aria-label="Cancella"><Trash2 className="h-4 w-4" /></button>
+          <button onClick={() => setClearing(true)} disabled={empty} className={btn} aria-label="Cancella"><Trash2 className="h-4 w-4" /></button>
           <button onClick={copy} disabled={!segs.length} className={btn} aria-label="Copia"><Copy className="h-4 w-4" /></button>
           <button onClick={exportTxt} disabled={!segs.length} className={btn}><Download className="h-4 w-4" />Esporta .TXT</button>
         </div>
       </footer>
+      <AlertDialog open={clearing} onOpenChange={setClearing}>
+        <AlertDialogContent className="rounded-2xl border-border bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancellare la trascrizione?</AlertDialogTitle>
+            <AlertDialogDescription>
+              «Svuota testo» tiene le voci riconosciute e i loro nomi. «Reset completo» cancella anche le voci.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:space-x-0">
+            <AlertDialogCancel className="rounded-full">Annulla</AlertDialogCancel>
+            <AlertDialogAction onClick={() => clear(true)} className={buttonVariants({ variant: "secondary", className: "rounded-full" })}>Svuota testo</AlertDialogAction>
+            <AlertDialogAction onClick={() => clear(false)} className={buttonVariants({ variant: "destructive", className: "rounded-full" })}>Reset completo</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {toast && <div className="fixed bottom-24 left-1/2 -translate-x-1/2 rounded-full bg-popover px-4 py-2 text-sm text-popover-foreground shadow-lg">{toast}</div>}
     </div>
   );

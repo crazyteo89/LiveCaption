@@ -1,5 +1,6 @@
 // Raggruppa le impronte della voce man mano che arrivano: ogni gruppo è un interlocutore.
-export type Voices = { centroids: Float32Array[]; counts: number[] };
+// Uno slot cancellato resta null, così le altre voci tengono numero e colore.
+export type Voices = { centroids: (Float32Array | null)[]; counts: number[] };
 
 export const SAME_VOICE = 0.45;
 export const MAX_VOICES = 4;
@@ -21,19 +22,36 @@ export const cosine = (a: Float32Array, b: Float32Array) => {
 
 export function assignVoice(voices: Voices, emb: Float32Array): { voices: Voices; id: number } {
   const e = normalize(emb);
-  const sims = voices.centroids.map((c) => cosine(c, e));
+  const sims = voices.centroids.map((c) => (c ? cosine(c, e) : -Infinity));
   const id = sims.indexOf(Math.max(...sims));
   const best = voices.centroids[id];
-  if (!best || ((sims[id] ?? 0) < SAME_VOICE && voices.centroids.length < MAX_VOICES)) {
-    return { voices: { centroids: [...voices.centroids, e], counts: [...voices.counts, 1] }, id: voices.centroids.length };
+  const free = voices.centroids.indexOf(null);
+  const slot = free >= 0 ? free : voices.centroids.length < MAX_VOICES ? voices.centroids.length : -1;
+  if ((!best || (sims[id] ?? 0) < SAME_VOICE) && slot >= 0) {
+    const centroids = [...voices.centroids]; const counts = [...voices.counts];
+    centroids[slot] = e; counts[slot] = 1;
+    return { voices: { centroids, counts }, id: slot };
   }
-  if ((sims[id] ?? 0) < SAME_VOICE) return { voices, id: UNKNOWN_VOICE };
+  if (!best || (sims[id] ?? 0) < SAME_VOICE) return { voices, id: UNKNOWN_VOICE };
   const n = Math.min(voices.counts[id] ?? 1, 20);
   const merged = normalize(best.map((x, i) => (x * n + (e[i] ?? 0)) / (n + 1)));
   const centroids = voices.centroids.map((c, i) => (i === id ? merged : c));
   const counts = voices.counts.map((k, i) => (i === id ? k + 1 : k));
   return { voices: { centroids, counts }, id };
 }
+
+/** Libera lo slot di una voce: l'impronta sparisce e una voce nuova può prenderne il posto. */
+export const removeVoice = (voices: Voices, id: number): Voices => ({
+  centroids: voices.centroids.map((c, i) => (i === id ? null : c)),
+  counts: voices.counts.map((k, i) => (i === id ? 0 : k)),
+});
+
+/** Voci attive, nell'ordine degli slot. */
+export const voiceIds = (voices: Voices) => voices.centroids.flatMap((c, i) => (c ? [i] : []));
+
+/** Le righe della voce cancellata diventano «Voce sconosciuta». */
+export const forgetSpeaker = <T extends { speaker?: number }>(lines: T[], id: number): T[] =>
+  lines.map((l) => (l.speaker === id ? { ...l, speaker: UNKNOWN_VOICE } : l));
 
 /** Ritaglia [start, end] secondi da un audio mono. */
 export const sliceAudio = (pcm: Float32Array, rate: number, start: number, end: number) =>

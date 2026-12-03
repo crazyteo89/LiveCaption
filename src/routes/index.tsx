@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Download, Mic, Trash2, ChevronDown, Users } from "lucide-react";
+import { Copy, Download, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, transcriptText, voiceName, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetSpeaker, removeVoice, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { Input } from "@/components/ui/input";
 
@@ -64,7 +64,8 @@ function Index() {
   const logRef = useRef<UsageLog>([]);
   // Voci: impronta della voce per pezzo, raggruppata in interlocutori (solo nel browser).
   const [voicesOn, setVoicesOn] = useState(false);
-  const [voiceCount, setVoiceCount] = useState(0);
+  const [activeVoices, setActiveVoices] = useState<number[]>([]);
+  const voiceCount = activeVoices.length;
   const voicesOnRef = useRef(false);
   const voicesRef = useRef<Voices>(noVoices());
   // Nomi dati alle voci dalla legenda: solo in memoria, le voci cambiano a ogni sessione.
@@ -234,7 +235,7 @@ function Index() {
         voicesRef.current = r.voices;
         return { ...p, speaker: r.id };
       });
-      setVoiceCount(voicesRef.current.centroids.length);
+      setActiveVoices(voiceIds(voicesRef.current));
       return out;
     } catch { return pieces; }
   };
@@ -304,7 +305,7 @@ function Index() {
   const toText = () => transcriptText(segs, voiceCount, names);
 
   const copy = async () => { if (!segs.length) return; await navigator.clipboard.writeText(toText()); flash("Copiato negli appunti"); };
-  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setVoiceCount(0); setNames([]); setEditing(null); setElapsed(0); startRef.current = Date.now(); };
+  const clear = () => { if (!segs.length && !interim) return; if (!confirm("Cancellare tutta la trascrizione?")) return; setSegs([]); setInterim(""); takePreview(); setPendingPrev({}); voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null); setElapsed(0); startRef.current = Date.now(); };
   const exportTxt = () => {
     if (!segs.length) return;
     const d = new Date();
@@ -313,6 +314,16 @@ function Index() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url; a.download = `trascrizione-${d.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+
+  // Libera lo slot: le frasi della voce, anche quelle ancora in coda, diventano sconosciute.
+  const deleteVoice = (i: number) => {
+    if (!confirm(`Cancellare «${voiceName(i, names)}»? Le sue frasi tornano grigie e lo slot si libera.`)) return;
+    voicesRef.current = removeVoice(voicesRef.current, i); setActiveVoices(voiceIds(voicesRef.current));
+    setSegs((prev) => forgetSpeaker(prev, i));
+    resultsRef.current.forEach((r, k) => { if (r) resultsRef.current.set(k, { ...r, pieces: forgetSpeaker(r.pieces, i) }); });
+    setNames((n) => { const next = [...n]; next[i] = ""; return next; });
+    if (editing === i) setEditing(null);
   };
 
   const saveName = (i: number, value: string) => {
@@ -367,7 +378,7 @@ function Index() {
           <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Trascrizione</span>
           {voiceCount > 1 && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Voci rilevate">
-              {Array.from({ length: voiceCount }, (_, i) => editing === i ? (
+              {activeVoices.map((i) => editing === i ? (
                 <Input key={i} autoFocus defaultValue={names[i] ?? ""} placeholder={`Voce ${i + 1}`} aria-label={`Nome della voce ${i + 1}`}
                   onBlur={(e) => saveName(i, e.currentTarget.value)}
                   onKeyDown={(e) => {
@@ -376,10 +387,13 @@ function Index() {
                   }}
                   className={`h-7 w-36 rounded-full px-3 text-xs md:text-xs ${SPEAKER_CLS[i]}`} />
               ) : (
-                <button key={i} onClick={() => setEditing(i)} title="Clic per dare un nome a questa voce"
-                  className={`inline-flex h-7 items-center rounded-full border border-border bg-secondary px-3 text-xs font-medium transition hover:bg-accent ${SPEAKER_CLS[i]}`}>
-                  {voiceName(i, names)}
-                </button>
+                <span key={i} className={`inline-flex h-7 items-center rounded-full border border-border bg-secondary text-xs font-medium ${SPEAKER_CLS[i]}`}>
+                  <button onClick={() => setEditing(i)} title="Clic per dare un nome a questa voce" className="h-full rounded-l-full pl-3 pr-1.5 transition hover:bg-accent">
+                    {voiceName(i, names)}
+                  </button>
+                  <button onClick={() => deleteVoice(i)} title="Cancella questa voce e libera lo slot" aria-label={`Cancella ${voiceName(i, names)}`}
+                    className="h-full rounded-r-full pl-1 pr-2 text-muted-foreground transition hover:bg-accent hover:text-foreground"><X className="h-3 w-3" /></button>
+                </span>
               ))}
             </div>
           )}

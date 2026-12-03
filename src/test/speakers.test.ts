@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignVoice, sliceAudio, transcriptText, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetSpeaker, removeVoice, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -15,6 +15,17 @@ describe("raggruppamento delle voci", () => {
     expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0, 0, 0, 0.2, 1)])).toEqual([0, 1, 2, 3, -1]));
   it("oltre il massimo una voce simile va ancora alla sua", () =>
     expect(run([v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0), v(0.1, 0.9, 0, 0, 0.1)])).toEqual([0, 1, 2, 3, 1]));
+  it("una voce cancellata libera lo slot, le altre tengono il numero", () => {
+    let voices: Voices = { centroids: [], counts: [] };
+    for (const e of [v(1, 0, 0, 0, 0), v(0, 1, 0, 0, 0), v(0, 0, 1, 0, 0), v(0, 0, 0, 1, 0)]) voices = assignVoice(voices, e).voices;
+    voices = removeVoice(voices, 1);
+    expect(voiceIds(voices)).toEqual([0, 2, 3]);
+    expect(assignVoice(voices, v(0, 1, 0, 0, 0)).id).toBe(1);
+    expect(assignVoice(voices, v(0, 0, 0, 0, 1)).id).toBe(1);
+    expect(assignVoice(voices, v(0, 0, 0.9, 0.1, 0)).id).toBe(2);
+  });
+  it("le frasi della voce cancellata diventano sconosciute", () =>
+    expect(forgetSpeaker([{ text: "a", speaker: 0 }, { text: "b", speaker: 1 }, { text: "c" }], 1).map((l) => l.speaker)).toEqual([0, -1, undefined]));
   it("ritaglia i secondi richiesti", () =>
     expect(Array.from(sliceAudio(v(0, 1, 2, 3, 4, 5), 2, 1, 2))).toEqual([2, 3]));
 });

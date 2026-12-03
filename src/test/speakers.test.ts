@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignVoice, forgetSpeaker, removeVoice, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -26,6 +26,18 @@ describe("raggruppamento delle voci", () => {
   });
   it("le frasi della voce cancellata diventano sconosciute", () =>
     expect(forgetSpeaker([{ text: "a", speaker: 0 }, { text: "b", speaker: 1 }, { text: "c" }], 1).map((l) => l.speaker)).toEqual([0, -1, undefined]));
+  it("salva e rilegge voci, slot liberi e nomi", () => {
+    const voices: Voices = { centroids: [v(1, 0), null, v(0, 1)], counts: [3, 0, 1] };
+    const back = parseVoices(serializeVoices(voices, ["Anna", "", "Luca"]));
+    expect(back.voices.centroids.map((c) => (c ? Array.from(c) : null))).toEqual([[1, 0], null, [0, 1]]);
+    expect(back.voices.counts).toEqual([3, 0, 1]);
+    expect(back.names).toEqual(["Anna", "", "Luca"]);
+    expect(voiceIds(back.voices)).toEqual([0, 2]);
+  });
+  it("dati salvati assenti o rovinati = nessuna voce", () => {
+    expect(parseVoices(null).voices.centroids).toEqual([]);
+    expect(parseVoices("{rotto").names).toEqual([]);
+  });
   it("ritaglia i secondi richiesti", () =>
     expect(Array.from(sliceAudio(v(0, 1, 2, 3, 4, 5), 2, 1, 2))).toEqual([2, 3]));
 });

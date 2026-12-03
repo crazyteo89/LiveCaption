@@ -5,7 +5,7 @@ import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, forgetSpeaker, removeVoice, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
 import { Input } from "@/components/ui/input";
@@ -46,6 +46,7 @@ type Chunk = { start: number; peak: number; pauses: [number, number][] };
 
 const SPEAKER_CLS = ["text-speaker-1", "text-speaker-2", "text-speaker-3", "text-speaker-4"];
 const noVoices = (): Voices => ({ centroids: [], counts: [] });
+const VOICES_KEY = "lc-voci-salvate";
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -74,8 +75,9 @@ function Index() {
   const voiceCount = activeVoices.length;
   const voicesOnRef = useRef(false);
   const voicesRef = useRef<Voices>(noVoices());
-  // Nomi dati alle voci dalla legenda: solo in memoria, le voci cambiano a ogni sessione.
+  // Nomi dati alle voci dalla legenda: salvati con le impronte.
   const [names, setNames] = useState<string[]>([]);
+  const namesRef = useRef<string[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
   const cancelEditRef = useRef(false);
@@ -85,10 +87,20 @@ function Index() {
     try { logRef.current = JSON.parse(localStorage.getItem("lc-usage") ?? "[]"); } catch { logRef.current = []; }
     // Voci attive di default, salvo che l'utente le abbia spente.
     if (localStorage.getItem("lc-voci") !== "0") toggleVoices(true);
+    // Voci riconosciute negli avvii precedenti.
+    try {
+      const saved = parseVoices(localStorage.getItem(VOICES_KEY));
+      voicesRef.current = saved.voices; namesRef.current = saved.names;
+      setActiveVoices(voiceIds(saved.voices)); setNames(saved.names);
+    } catch { /* ignore */ }
     refreshUsage();
     const id = setInterval(refreshUsage, 60_000);
     return () => clearInterval(id);
   }, []);
+  const storeVoices = () => {
+    try { localStorage.setItem(VOICES_KEY, serializeVoices(voicesRef.current, namesRef.current)); } catch { /* ignore */ }
+  };
+  useEffect(() => { namesRef.current = names; storeVoices(); }, [names]);
   const recordUsage = (sec: number, req: { limit: number; remaining: number }, limited: boolean) => {
     const now = Date.now();
     logRef.current = [...logRef.current.filter((e) => now - e.t < 86400_000), { t: now, sec }];
@@ -260,7 +272,7 @@ function Index() {
         voicesRef.current = r.voices;
         return { ...p, speaker: r.id };
       });
-      setActiveVoices(voiceIds(voicesRef.current));
+      setActiveVoices(voiceIds(voicesRef.current)); storeVoices();
       return out;
     } catch { return pieces; }
   };
@@ -333,7 +345,10 @@ function Index() {
   // Svuota il testo; con keepVoices restano impronte e nomi, così le voci vengono riconosciute ancora.
   const clear = (keepVoices: boolean) => {
     setSegs([]); setInterim(""); takePreview(); setPendingPrev({});
-    if (!keepVoices) { voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null); }
+    if (!keepVoices) {
+      voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null);
+      try { localStorage.removeItem(VOICES_KEY); } catch { /* ignore */ }
+    }
     setElapsed(0); startRef.current = Date.now(); followRef.current = true; setFollow(true);
   };
   const exportTxt = () => {
@@ -488,7 +503,7 @@ function Index() {
           <AlertDialogHeader>
             <AlertDialogTitle>Cancellare la trascrizione?</AlertDialogTitle>
             <AlertDialogDescription>
-              «Svuota testo» tiene le voci riconosciute e i loro nomi. «Reset completo» cancella anche le voci.
+              «Svuota testo» tiene le voci riconosciute e i loro nomi. «Reset completo» cancella anche le voci, comprese quelle salvate per i prossimi avvii.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:space-x-0">

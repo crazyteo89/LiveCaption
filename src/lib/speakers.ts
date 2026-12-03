@@ -53,6 +53,22 @@ export const voiceIds = (voices: Voices) => voices.centroids.flatMap((c, i) => (
 export const forgetSpeaker = <T extends { speaker?: number }>(lines: T[], id: number): T[] =>
   lines.map((l) => (l.speaker === id ? { ...l, speaker: UNKNOWN_VOICE } : l));
 
+/** Voci e nomi in JSON, per ritrovarli al prossimo avvio. */
+export const serializeVoices = (voices: Voices, names: string[]) =>
+  JSON.stringify({ centroids: voices.centroids.map((c) => (c ? Array.from(c) : null)), counts: voices.counts, names });
+
+/** Rilegge le voci salvate; dati rovinati o assenti = nessuna voce. */
+export function parseVoices(json: string | null): { voices: Voices; names: string[] } {
+  try {
+    const d = JSON.parse(json ?? "");
+    if (!Array.isArray(d?.centroids)) throw 0;
+    const centroids = d.centroids.slice(0, MAX_VOICES).map((c: unknown) => (Array.isArray(c) ? Float32Array.from(c as number[]) : null));
+    const counts = centroids.map((_: unknown, i: number) => Number(d.counts?.[i]) || 0);
+    const names = Array.isArray(d.names) ? d.names.map((n: unknown) => (typeof n === "string" ? n : "")) : [];
+    return { voices: { centroids, counts }, names };
+  } catch { return { voices: { centroids: [], counts: [] }, names: [] }; }
+}
+
 /** Ritaglia [start, end] secondi da un audio mono. */
 export const sliceAudio = (pcm: Float32Array, rate: number, start: number, end: number) =>
   pcm.subarray(Math.max(0, Math.floor(start * rate)), Math.min(pcm.length, Math.ceil(end * rate)));

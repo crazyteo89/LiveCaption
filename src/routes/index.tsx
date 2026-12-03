@@ -212,6 +212,8 @@ function Index() {
     const sr = new SR();
     sr.continuous = true; sr.interimResults = true; sr.lang = langRef.current;
     sr.onresult = (e: any) => {
+      // Dopo lo stop il pezzo finale è già partito per Groq: i risultati tardivi non restano a schermo.
+      if (srRef.current !== sr) return;
       let tmp = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript;
@@ -320,7 +322,7 @@ function Index() {
   const stop = () => {
     wantRef.current = false; recsRef.current.forEach((r) => r.state === "recording" && r.stop());
     stopMeter(); setStatus("idle");
-    const sr = srRef.current; srRef.current = null; try { sr?.stop(); } catch { /* ignore */ }
+    const sr = srRef.current; srRef.current = null; try { sr?.abort(); } catch { /* ignore */ }
   };
 
   const changeLang = (l: string) => { setLang(l); langRef.current = l; };

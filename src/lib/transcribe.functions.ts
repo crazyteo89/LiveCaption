@@ -7,8 +7,9 @@ export const FALLBACK_MODEL = "whisper-large-v3-turbo";
 // Niente server su GitHub Pages: la chiamata a Groq parte dal browser, chiave iniettata in build.
 const validate = (d: { audio: string; mime: string; lang: string; terms?: string[] }) => {
   if (typeof d?.audio !== "string" || d.audio.length > 8_000_000) throw new Error("Audio non valido");
-  const terms = fittingTerms(Array.isArray(d.terms) ? d.terms.map(String) : []);
-  return { audio: d.audio, mime: String(d.mime || "audio/webm"), lang: String(d.lang || "it").slice(0, 5), terms };
+  const lang = String(d.lang || "it").slice(0, 5);
+  const terms = fittingTerms(lang, Array.isArray(d.terms) ? d.terms.map(String) : []);
+  return { audio: d.audio, mime: String(d.mime || "audio/webm"), lang, terms };
 };
 
 export const transcribeChunk = async ({ data: input }: { data: { audio: string; mime: string; lang: string; terms?: string[] } }) => {

@@ -8,7 +8,7 @@ import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 import { assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
-import { fittingTerms, GLOSSARY_KEY, GLOSSARY_MAX_CHARS, parseTerms } from "@/lib/glossary";
+import { fittingTerms, GLOSSARY_KEY, parseTerms, PROMPT_MAX_TOKENS, promptTokens } from "@/lib/glossary";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -400,8 +400,9 @@ function Index() {
     </span>
   ) : null;
   const draftTerms = parseTerms(glossaryDraft ?? "");
-  const draftChars = draftTerms.join(", ").length;
-  const draftLeft = draftTerms.length - fittingTerms(draftTerms).length;
+  const draftLang = lang.slice(0, 2);
+  const draftTokens = promptTokens(draftLang, draftTerms);
+  const draftLeft = draftTerms.length - fittingTerms(draftLang, draftTerms).length;
   const btn = "inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-accent disabled:opacity-40 disabled:pointer-events-none";
 
   return (
@@ -527,9 +528,8 @@ function Index() {
           <Textarea value={glossaryDraft ?? ""} onChange={(e) => setGlossaryDraft(e.target.value)} rows={8} aria-label="Termini del glossario"
             placeholder={"Kubernetes\nPostgreSQL\nGroq"} className="rounded-xl" />
           <p className={`text-xs ${draftLeft ? "text-destructive" : "text-muted-foreground"}`}>
-            {draftLeft
-              ? `Oltre il limite di Groq: ${draftLeft === 1 ? "l'ultimo termine non verrà inviato" : `gli ultimi ${draftLeft} termini non verranno inviati`}.`
-              : `${draftChars}/${GLOSSARY_MAX_CHARS} caratteri`}
+            Circa {draftTokens}/{PROMPT_MAX_TOKENS} token, compresa la frase per la punteggiatura.
+            {draftLeft > 0 && ` Oltre il limite di Groq: ${draftLeft === 1 ? "l'ultimo termine non verrà inviato" : `gli ultimi ${draftLeft} termini non verranno inviati`}.`}
           </p>
           <DialogFooter className="gap-2 sm:space-x-0">
             <Button variant="outline" onClick={() => setGlossaryDraft(null)} className="rounded-full">Annulla</Button>

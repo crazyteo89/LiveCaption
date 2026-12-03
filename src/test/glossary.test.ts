@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildPrompt, fittingTerms, GLOSSARY_MAX_CHARS, parseTerms } from "@/lib/glossary";
+import { buildPrompt, estimateTokens, fittingTerms, parseTerms, PROMPT_MAX_TOKENS } from "@/lib/glossary";
 import { PUNCTUATION_PROMPT_IT, isHallucination } from "@/lib/whisper-filter";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 
@@ -15,11 +15,20 @@ describe("glossario", () => {
     expect(buildPrompt("en", ["Groq"])).toBe("Groq.");
     expect(buildPrompt("en", [])).toBeNull();
   });
+  it("non raddoppia il punto finale", () => {
+    expect(buildPrompt("en", ["Persone: Ugo, Sara."])).toBe("Persone: Ugo, Sara.");
+  });
+  it("stima i token per eccesso rispetto al tokenizer di Whisper", () => {
+    // Valori veri del tokenizer multilingue di Whisper: 37 e 29 token.
+    expect(estimateTokens(PUNCTUATION_PROMPT_IT)).toBeGreaterThanOrEqual(37);
+    expect(estimateTokens("Ugo Mancuso, Salvatore Costa, Attilio Sicuro, Mattia Rinelli, Francesco Pichierri")).toBeGreaterThanOrEqual(29);
+    expect(estimateTokens("AS-IS, TO-BE, CTA, API, DTO, YAML, CUP, idCup, NRE, ALPI, SSN, FSE, SPID, CIE, MEV, DXC, ASL Bari")).toBeGreaterThanOrEqual(55);
+  });
   it("taglia i termini oltre il limite", () => {
-    const terms = Array.from({ length: 60 }, (_, i) => `termine${i}`);
-    const fit = fittingTerms(terms);
+    const terms = Array.from({ length: 120 }, (_, i) => `termine${i}`);
+    const fit = fittingTerms("it", terms);
     expect(fit.length).toBeLessThan(terms.length);
-    expect(fit.join(", ").length).toBeLessThanOrEqual(GLOSSARY_MAX_CHARS);
+    expect(estimateTokens(buildPrompt("it", terms) ?? "")).toBeLessThanOrEqual(PROMPT_MAX_TOKENS);
   });
   it("manda il glossario a Groq", async () => {
     vi.stubEnv("VITE_GROQ_API_KEY", "k");

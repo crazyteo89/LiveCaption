@@ -1,19 +1,22 @@
-import { cleanSegments, cleanTimed, PUNCTUATION_PROMPT_IT, type WhisperSegment } from "./whisper-filter";
+import { cleanSegments, cleanTimed, type WhisperSegment } from "./whisper-filter";
+import { buildPrompt, fittingTerms } from "./glossary";
 
 export const MODEL = "whisper-large-v3";
 export const FALLBACK_MODEL = "whisper-large-v3-turbo";
 
 // Niente server su GitHub Pages: la chiamata a Groq parte dal browser, chiave iniettata in build.
-const validate = (d: { audio: string; mime: string; lang: string }) => {
+const validate = (d: { audio: string; mime: string; lang: string; terms?: string[] }) => {
   if (typeof d?.audio !== "string" || d.audio.length > 8_000_000) throw new Error("Audio non valido");
-  return { audio: d.audio, mime: String(d.mime || "audio/webm"), lang: String(d.lang || "it").slice(0, 5) };
+  const terms = fittingTerms(Array.isArray(d.terms) ? d.terms.map(String) : []);
+  return { audio: d.audio, mime: String(d.mime || "audio/webm"), lang: String(d.lang || "it").slice(0, 5), terms };
 };
 
-export const transcribeChunk = async ({ data: input }: { data: { audio: string; mime: string; lang: string } }) => {
+export const transcribeChunk = async ({ data: input }: { data: { audio: string; mime: string; lang: string; terms?: string[] } }) => {
     const data = validate(input);
     const key = import.meta.env["VITE_GROQ_API_KEY"] as string | undefined;
     if (!key) return { text: "", parts: [] as { text: string; start: number; end: number }[], req: { limit: 0, remaining: 0 }, limited: false, error: "Chiave Groq mancante" };
     const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0));
+    const prompt = buildPrompt(data.lang, data.terms);
     const ext = data.mime.includes("mp4") ? "mp4" : data.mime.includes("ogg") ? "ogg" : "webm";
     // Se il modello completo ha finito la quota, si ripiega sul turbo per non fermare la trascrizione.
     const call = (model: string) => {
@@ -22,7 +25,7 @@ export const transcribeChunk = async ({ data: input }: { data: { audio: string; 
       form.append("model", model);
       form.append("language", data.lang);
       form.append("response_format", "verbose_json");
-      if (data.lang === "it") form.append("prompt", PUNCTUATION_PROMPT_IT);
+      if (prompt) form.append("prompt", prompt);
       return fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
         method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
       });
@@ -37,5 +40,5 @@ export const transcribeChunk = async ({ data: input }: { data: { audio: string; 
     }
     const json = (await res.json()) as { text?: string; segments?: WhisperSegment[] };
     const segs = json.segments ?? [{ text: json.text ?? "" }];
-    return { text: cleanSegments(segs), parts: cleanTimed(segs), req, limited: false, error: "" };
+    return { text: cleanSegments(segs, data.terms), parts: cleanTimed(segs, data.terms), req, limited: false, error: "" };
   };

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, Copy, Download, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
+import { ArrowDown, BookA, Copy, Download, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
@@ -8,12 +8,15 @@ import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 import { assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
+import { fittingTerms, GLOSSARY_KEY, GLOSSARY_MAX_CHARS, parseTerms } from "@/lib/glossary";
 import { Input } from "@/components/ui/input";
-import { buttonVariants } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -81,6 +84,10 @@ function Index() {
   const [editing, setEditing] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
   const cancelEditRef = useRef(false);
+  // Glossario: termini passati a Groq come prompt, salvati nel browser.
+  const [glossary, setGlossary] = useState("");
+  const [glossaryDraft, setGlossaryDraft] = useState<string | null>(null);
+  const termsRef = useRef<string[]>([]);
 
   const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
   useEffect(() => {
@@ -93,6 +100,7 @@ function Index() {
       voicesRef.current = saved.voices; namesRef.current = saved.names;
       setActiveVoices(voiceIds(saved.voices)); setNames(saved.names);
     } catch { /* ignore */ }
+    try { const g = localStorage.getItem(GLOSSARY_KEY) ?? ""; setGlossary(g); termsRef.current = parseTerms(g); } catch { /* ignore */ }
     refreshUsage();
     const id = setInterval(refreshUsage, 60_000);
     return () => clearInterval(id);
@@ -283,7 +291,7 @@ function Index() {
     try {
       const buf = new Uint8Array(await blob.arrayBuffer());
       let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      const r = await transcribe({ data: { audio: btoa(bin), mime: blob.type, lang: langRef.current.slice(0, 2) } });
+      const r = await transcribe({ data: { audio: btoa(bin), mime: blob.type, lang: langRef.current.slice(0, 2), terms: termsRef.current } });
       recordUsage((CHUNK_MS + OVERLAP_MS) / 1000, r.req, r.limited);
       if (r.error) result = fromBrowser(browserText, r.error, at, quietMs);
       else result = { pieces: r.parts.length ? await withVoices(blob, r.parts, piecesFromParts(r.parts, pauses, 0, at)) : [{ text: r.text, gapMs: 0, at }], quietMs };
@@ -338,6 +346,11 @@ function Index() {
   };
 
   const changeLang = (l: string) => { setLang(l); langRef.current = l; };
+  // Vale dal prossimo pezzo, anche durante l'ascolto.
+  const saveGlossary = (text: string) => {
+    setGlossary(text); termsRef.current = parseTerms(text); setGlossaryDraft(null);
+    try { localStorage.setItem(GLOSSARY_KEY, text); } catch { /* ignore */ }
+  };
 
   const toText = () => transcriptText(segs, voiceCount, names);
 
@@ -386,6 +399,9 @@ function Index() {
       {listening && <span className="caret ml-0.5 inline-block w-[2px] bg-primary align-[-0.15em]" style={{ height: "1em" }} />}
     </span>
   ) : null;
+  const draftTerms = parseTerms(glossaryDraft ?? "");
+  const draftChars = draftTerms.join(", ").length;
+  const draftLeft = draftTerms.length - fittingTerms(draftTerms).length;
   const btn = "inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-accent disabled:opacity-40 disabled:pointer-events-none";
 
   return (
@@ -493,11 +509,35 @@ function Index() {
           </div>
           <button onClick={() => toggleVoices(!voicesOn)} aria-pressed={voicesOn} title="Colora le frasi per interlocutore"
             className={`${btn} ${voicesOn ? "border-primary text-primary" : ""}`}><Users className="h-4 w-4" />Voci</button>
+          <button onClick={() => setGlossaryDraft(glossary)} title="Termini da far scrivere correttamente a Groq"
+            className={`${btn} ${glossary.trim() ? "border-primary text-primary" : ""}`}><BookA className="h-4 w-4" />Glossario</button>
           <button onClick={() => setClearing(true)} disabled={empty} className={btn} aria-label="Cancella"><Trash2 className="h-4 w-4" /></button>
           <button onClick={copy} disabled={!segs.length} className={btn} aria-label="Copia"><Copy className="h-4 w-4" /></button>
           <button onClick={exportTxt} disabled={!segs.length} className={btn}><Download className="h-4 w-4" />Esporta .TXT</button>
         </div>
       </footer>
+      <Dialog open={glossaryDraft !== null} onOpenChange={(o) => { if (!o) setGlossaryDraft(null); }}>
+        <DialogContent className="rounded-2xl border-border bg-card">
+          <DialogHeader>
+            <DialogTitle>Glossario</DialogTitle>
+            <DialogDescription>
+              Termini tecnici, nomi o sigle scritti come vuoi vederli, uno per riga o separati da virgola. Groq li usa come suggerimento: aiutano molto, ma non sono una regola rigida.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea value={glossaryDraft ?? ""} onChange={(e) => setGlossaryDraft(e.target.value)} rows={8} aria-label="Termini del glossario"
+            placeholder={"Kubernetes\nPostgreSQL\nGroq"} className="rounded-xl" />
+          <p className={`text-xs ${draftLeft ? "text-destructive" : "text-muted-foreground"}`}>
+            {draftLeft
+              ? `Oltre il limite di Groq: ${draftLeft === 1 ? "l'ultimo termine non verrà inviato" : `gli ultimi ${draftLeft} termini non verranno inviati`}.`
+              : `${draftChars}/${GLOSSARY_MAX_CHARS} caratteri`}
+          </p>
+          <DialogFooter className="gap-2 sm:space-x-0">
+            <Button variant="outline" onClick={() => setGlossaryDraft(null)} className="rounded-full">Annulla</Button>
+            <Button onClick={() => saveGlossary(glossaryDraft ?? "")} className="rounded-full">Salva</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog open={clearing} onOpenChange={setClearing}>
         <AlertDialogContent className="rounded-2xl border-border bg-card">
           <AlertDialogHeader>

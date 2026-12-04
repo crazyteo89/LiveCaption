@@ -451,7 +451,7 @@ function Index() {
       <main className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
           <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Trascrizione</span>
-          {voiceCount > 1 && (
+          {voiceCount > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Voci rilevate">
               {activeVoices.map((i) => editing === i ? (
                 <Input key={i} autoFocus defaultValue={names[i] ?? ""} placeholder={`Voce ${i + 1}`} aria-label={`Nome della voce ${i + 1}`}
@@ -466,8 +466,10 @@ function Index() {
                   <button onClick={() => setEditing(i)} title="Clic per dare un nome a questa voce" className="h-full rounded-l-full pl-3 pr-1.5 transition hover:bg-accent">
                     {voiceName(i, names)}
                   </button>
-                  <button onClick={() => setMerging(i)} title="Unisci a un'altra voce: è la stessa persona" aria-label={`Unisci ${voiceName(i, names)} a un'altra voce`}
-                    className="h-full pl-1 pr-1 text-muted-foreground transition hover:bg-accent hover:text-foreground"><Merge className="h-3 w-3" /></button>
+                  {voiceCount > 1 && (
+                    <button onClick={() => setMerging(i)} title="Unisci a un'altra voce: è la stessa persona" aria-label={`Unisci ${voiceName(i, names)} a un'altra voce`}
+                      className="h-full pl-1 pr-1 text-muted-foreground transition hover:bg-accent hover:text-foreground"><Merge className="h-3 w-3" /></button>
+                  )}
                   <button onClick={() => deleteVoice(i)} title="Cancella questa voce e libera lo slot" aria-label={`Cancella ${voiceName(i, names)}`}
                     className="h-full rounded-r-full pl-1 pr-2 text-muted-foreground transition hover:bg-accent hover:text-foreground"><X className="h-3 w-3" /></button>
                 </span>
@@ -492,7 +494,7 @@ function Index() {
             ) : (
               <>
                 {segs.map((s, i) => (
-                  <p key={i} className={`mb-5 ${voiceCount > 1 && s.speaker !== undefined && s.speaker >= 0 ? SPEAKER_CLS[s.speaker] : "text-foreground/55"}`}>
+                  <p key={i} className={`mb-5 ${voiceCount > 0 && s.speaker !== undefined && s.speaker >= 0 ? SPEAKER_CLS[s.speaker] : "text-foreground/55"}`}>
                     <span className="mr-2 text-primary/70">-</span>
                     {s.text}
                     {i === segs.length - 1 && tail}

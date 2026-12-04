@@ -276,9 +276,9 @@ function Index() {
     try {
       const embs = await embedParts(blob, parts);
       const out = pieces.map((p, i) => {
-        const e = embs[i];
-        if (!e) return p;
-        const r = assignVoice(voicesRef.current, e);
+        const e = embs[i], part = parts[i];
+        if (!e || !part) return p;
+        const r = assignVoice(voicesRef.current, e, part.end - part.start);
         voicesRef.current = r.voices;
         return { ...p, speaker: r.id };
       });

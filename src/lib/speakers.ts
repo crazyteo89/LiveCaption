@@ -8,6 +8,8 @@ export const MAX_VOICES = 6;
 export const UNKNOWN_VOICE = -1;
 // Sotto questa durata l'impronta non è affidabile: il pezzo resta al parlante della riga.
 export const MIN_VOICE_SEC = 1;
+// Una voce nuova nasce solo da una frase lunga: con poche parole l'impronta è incerta.
+export const MIN_NEW_VOICE_SEC = 3;
 
 const normalize = (v: Float32Array) => {
   const n = Math.hypot(...v) || 1;
@@ -20,13 +22,14 @@ export const cosine = (a: Float32Array, b: Float32Array) => {
   return dot;
 };
 
-export function assignVoice(voices: Voices, emb: Float32Array): { voices: Voices; id: number } {
+export function assignVoice(voices: Voices, emb: Float32Array, sec = Infinity): { voices: Voices; id: number } {
   const e = normalize(emb);
   const sims = voices.centroids.map((c) => (c ? cosine(c, e) : -Infinity));
   const id = sims.indexOf(Math.max(...sims));
   const best = voices.centroids[id];
   const free = voices.centroids.indexOf(null);
   const slot = free >= 0 ? free : voices.centroids.length < MAX_VOICES ? voices.centroids.length : -1;
+  if ((!best || (sims[id] ?? 0) < SAME_VOICE) && sec < MIN_NEW_VOICE_SEC) return { voices, id: UNKNOWN_VOICE };
   if ((!best || (sims[id] ?? 0) < SAME_VOICE) && slot >= 0) {
     const centroids = [...voices.centroids]; const counts = [...voices.counts];
     centroids[slot] = e; counts[slot] = 1;

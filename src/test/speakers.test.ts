@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_VOICES, assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
+import { MAX_VOICES, MIN_NEW_VOICE_SEC, assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -68,6 +68,19 @@ describe("raggruppamento delle voci", () => {
     const r = assignVoice(voices, v(0, 0, 0, 0, 1, 0));
     expect(r.id).toBe(4);
     expect(assignVoice(r.voices, v(0, 0, 0, 0, 0, 1)).id).toBe(5);
+  });
+  it("un pezzo corto diverso da tutte le voci non apre una voce nuova", () => {
+    const voices: Voices = { centroids: [v(1, 0, 0)], counts: [1] };
+    const r = assignVoice(voices, v(0, 1, 0), 2);
+    expect(r.id).toBe(-1);
+    expect(r.voices).toBe(voices);
+    expect(assignVoice(voices, v(0, 1, 0), MIN_NEW_VOICE_SEC).id).toBe(1);
+  });
+  it("un pezzo corto simile a una voce esistente va a quella voce", () => {
+    const voices: Voices = { centroids: [v(1, 0, 0)], counts: [1] };
+    const r = assignVoice(voices, v(0.9, 0.1, 0), 1);
+    expect(r.id).toBe(0);
+    expect(r.voices.counts).toEqual([2]);
   });
   it("dati salvati assenti o rovinati = nessuna voce", () => {
     expect(parseVoices(null).voices.centroids).toEqual([]);

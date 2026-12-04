@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, BookA, Copy, Download, Merge, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { ArrowDown, BookA, Copy, Download, Merge, Mic, Trash2, ChevronDown, Upload, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, parseVoices, removeVoice, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetAllSpeakers, forgetSpeaker, mergeVoices, moveSpeaker, parseBackup, parseVoices, removeVoice, serializeBackup, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
 import { fittingTerms, GLOSSARY_KEY, parseTerms, PROMPT_MAX_TOKENS, promptTokens } from "@/lib/glossary";
@@ -81,6 +81,7 @@ function Index() {
   // Nomi dati alle voci dalla legenda: salvati con le impronte.
   const [names, setNames] = useState<string[]>([]);
   const namesRef = useRef<string[]>([]);
+  const voicesFileRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<number | null>(null);
   // Voce da unire a un'altra: apre la scelta della voce che resta.
   const [merging, setMerging] = useState<number | null>(null);
@@ -397,6 +398,33 @@ function Index() {
     flash(`Voci unite in «${kept || voiceName(into)}»`);
   };
 
+  const downloadBackup = () => {
+    const blob = new Blob([serializeBackup(voicesRef.current, namesRef.current, glossary)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = `livecaption-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    flash("Backup scaricato");
+  };
+
+  // Le voci del file sostituiscono le attuali (le righe già scritte puntavano alle vecchie, diventano sconosciute); il glossario solo se c'è.
+  const loadBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget; const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const loaded = parseBackup(await file.text());
+    if (!loaded) { flash("File di backup non valido"); return; }
+    const hasVoices = voiceIds(loaded.voices).length > 0;
+    if (hasVoices && voiceCount > 0 && !confirm("Sostituire le voci attuali con quelle del file?")) return;
+    if (hasVoices) {
+      voicesRef.current = loaded.voices; namesRef.current = loaded.names;
+      setNames(loaded.names); setActiveVoices(voiceIds(loaded.voices)); storeVoices(); setEditing(null);
+      setSegs((prev) => forgetAllSpeakers(prev));
+      resultsRef.current.forEach((r, k) => { if (r) resultsRef.current.set(k, { ...r, pieces: forgetAllSpeakers(r.pieces) }); });
+    }
+    if (loaded.glossary.trim()) saveGlossary(loaded.glossary);
+    flash("Backup caricato");
+  };
+
   const saveName = (i: number, value: string) => {
     if (!cancelEditRef.current) setNames((n) => { const next = [...n]; next[i] = value.trim(); return next; });
     cancelEditRef.current = false; setEditing(null);
@@ -416,6 +444,7 @@ function Index() {
   const draftLang = lang.slice(0, 2);
   const draftTokens = promptTokens(draftLang, draftTerms);
   const draftLeft = draftTerms.length - fittingTerms(draftLang, draftTerms).length;
+  const iconChip = "inline-flex h-7 w-7 items-center justify-center rounded-full border border-border bg-secondary text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:pointer-events-none";
   const btn = "inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-accent disabled:opacity-40 disabled:pointer-events-none";
 
   return (
@@ -451,6 +480,7 @@ function Index() {
       <main className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
           <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Trascrizione</span>
+          <div className="flex flex-wrap items-center gap-1.5">
           {voiceCount > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Voci rilevate">
               {activeVoices.map((i) => editing === i ? (
@@ -476,6 +506,10 @@ function Index() {
               ))}
             </div>
           )}
+            <button onClick={downloadBackup} disabled={!voiceCount && !glossary.trim()} title="Scarica voci e glossario" aria-label="Scarica voci e glossario" className={iconChip}><Download className="h-3.5 w-3.5" /></button>
+            <button onClick={() => voicesFileRef.current?.click()} title="Carica voci e glossario da file" aria-label="Carica voci e glossario da file" className={iconChip}><Upload className="h-3.5 w-3.5" /></button>
+            <Input ref={voicesFileRef} type="file" accept=".json,application/json" onChange={loadBackup} className="hidden" />
+          </div>
         </div>
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6">
           <div className="mx-auto max-w-4xl" style={{ fontSize: size, lineHeight: 1.4 }}>

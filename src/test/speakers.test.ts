@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_VOICES, MIN_NEW_VOICE_SEC, assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
+import { MAX_VOICES, MIN_NEW_VOICE_SEC, assignVoice, forgetAllSpeakers, forgetSpeaker, mergeVoices, moveSpeaker, parseBackup, parseVoices, removeVoice, serializeBackup, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -88,6 +88,31 @@ describe("raggruppamento delle voci", () => {
   });
   it("ritaglia i secondi richiesti", () =>
     expect(Array.from(sliceAudio(v(0, 1, 2, 3, 4, 5), 2, 1, 2))).toEqual([2, 3]));
+});
+
+describe("backup su file", () => {
+  it("scarica e ricarica voci, slot liberi, nomi e glossario", () => {
+    const voices: Voices = { centroids: [v(1, 0), null, v(0, 1)], counts: [3, 0, 2] };
+    const r = parseBackup(serializeBackup(voices, ["Luca", "", "Sara"], "Kubernetes\nGroq"))!;
+    expect(r.voices.centroids.map((c) => (c ? Array.from(c) : null))).toEqual([[1, 0], null, [0, 1]]);
+    expect(r.voices.counts).toEqual([3, 0, 2]);
+    expect(voiceIds(r.voices)).toEqual([0, 2]);
+    expect(r.names).toEqual(["Luca", "", "Sara"]);
+    expect(r.glossary).toBe("Kubernetes\nGroq");
+  });
+  it("solo glossario è valido", () => {
+    const r = parseBackup(serializeBackup({ centroids: [], counts: [] }, [], "Groq"))!;
+    expect(voiceIds(r.voices)).toEqual([]);
+    expect(r.glossary).toBe("Groq");
+  });
+  it("senza voci né glossario, o rovinato = null", () => {
+    expect(parseBackup(serializeBackup({ centroids: [null, null], counts: [0, 0] }, [], "  "))).toBeNull();
+    expect(parseBackup(JSON.stringify({ centroids: [], glossary: 3 }))).toBeNull();
+    expect(parseBackup("{rotto")).toBeNull();
+    expect(parseBackup("[]")).toBeNull();
+  });
+  it("le righe con una voce diventano sconosciute", () =>
+    expect(forgetAllSpeakers([{ speaker: 0 }, { speaker: -1 }, {}, { speaker: 2 }]).map((l) => l.speaker)).toEqual([-1, -1, undefined, -1]));
 });
 
 describe("a capo quando cambia chi parla", () => {

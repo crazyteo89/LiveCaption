@@ -59,6 +59,10 @@ export const moveSpeaker = <T extends { speaker?: number }>(lines: T[], from: nu
 /** Le righe della voce cancellata diventano «Voce sconosciuta». */
 export const forgetSpeaker = <T extends { speaker?: number }>(lines: T[], id: number): T[] => moveSpeaker(lines, id, UNKNOWN_VOICE);
 
+/** Voci sostituite: tutte le righe con una voce diventano «Voce sconosciuta». */
+export const forgetAllSpeakers = <T extends { speaker?: number }>(lines: T[]): T[] =>
+  lines.map((l) => (l.speaker !== undefined && l.speaker >= 0 ? { ...l, speaker: UNKNOWN_VOICE } : l));
+
 /** Unisce due voci della stessa persona: l'impronta di `into` diventa la media pesata delle due, lo slot di `from` si libera. */
 export function mergeVoices(voices: Voices, from: number, into: number): Voices {
   const a = voices.centroids[into]; const b = voices.centroids[from];
@@ -85,6 +89,20 @@ export function parseVoices(json: string | null): { voices: Voices; names: strin
     const names = Array.isArray(d.names) ? d.names.map((n: unknown) => (typeof n === "string" ? n : "")) : [];
     return { voices: { centroids, counts }, names };
   } catch { return { voices: { centroids: [], counts: [] }, names: [] }; }
+}
+
+/** Backup su file: voci, nomi e glossario grezzo. */
+export const serializeBackup = (voices: Voices, names: string[], glossary: string) =>
+  JSON.stringify({ ...JSON.parse(serializeVoices(voices, names)), glossary });
+
+/** Rilegge un backup: null se è rovinato o non ha né voci attive né glossario. */
+export function parseBackup(json: string) {
+  try {
+    const d = JSON.parse(json);
+    const glossary = typeof d?.glossary === "string" ? d.glossary : "";
+    const r = parseVoices(json);
+    return voiceIds(r.voices).length || glossary.trim() ? { ...r, glossary } : null;
+  } catch { return null; }
 }
 
 /** Ritaglia [start, end] secondi da un audio mono. */

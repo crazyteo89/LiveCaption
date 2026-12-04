@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { ArrowDown, BookA, Copy, Download, Merge, Mic, Trash2, ChevronDown, Upload, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
-import { usageRatio, type UsageLog } from "@/lib/usage";
+import { usageDetail, type ReqQuota, type UsageDetail, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
 import { assignVoice, forgetAllSpeakers, forgetSpeaker, mergeVoices, moveSpeaker, parseBackup, parseVoices, removeVoice, serializeBackup, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
@@ -55,6 +55,15 @@ const noVoices = (): Voices => ({ centroids: [], counts: [] });
 const VOICES_KEY = "lc-voci-salvate";
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+// Tooltip del consumo: finestre mobili, nessun reset a mezzanotte.
+const usageTitle = (u: UsageDetail) => {
+  const head = `Ultima ora ${pct(u.hour)} · ultime 24 ore ${pct(u.day)} · richieste ${pct(u.requests)} (finestre mobili, scende man mano).`;
+  if (u.clearAt === null) return `${head} Nessun consumo nelle ultime 24 ore`;
+  const at = new Date(u.clearAt);
+  const time = at.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  return `${head} Torna a zero ${at.toDateString() === new Date().toDateString() ? "" : "domani "}alle ${time}`;
+};
 
 function Index() {
   const [lang, setLang] = useState("it-IT");
@@ -72,8 +81,9 @@ function Index() {
   const [elapsed, setElapsed] = useState(0);
   const [level, setLevel] = useState<number[]>(Array(9).fill(0));
   const [toast, setToast] = useState("");
-  const [usage, setUsage] = useState(0);
-  const reqRef = useRef<{ limit: number; remaining: number } | undefined>(undefined);
+  const [usageInfo, setUsageInfo] = useState<UsageDetail>({ hour: 0, day: 0, requests: 0, ratio: 0, clearAt: null });
+  const usage = usageInfo.ratio;
+  const reqRef = useRef<ReqQuota | undefined>(undefined);
   const logRef = useRef<UsageLog>([]);
   // Voci: impronta della voce per pezzo, raggruppata in interlocutori (solo nel browser).
   const [voicesOn, setVoicesOn] = useState(false);
@@ -95,7 +105,7 @@ function Index() {
   const [glossaryDraft, setGlossaryDraft] = useState<string | null>(null);
   const termsRef = useRef<string[]>([]);
 
-  const refreshUsage = () => setUsage(usageRatio(logRef.current, Date.now(), reqRef.current));
+  const refreshUsage = () => setUsageInfo(usageDetail(logRef.current, Date.now(), reqRef.current));
   useEffect(() => {
     try { logRef.current = JSON.parse(localStorage.getItem("lc-usage") ?? "[]"); } catch { logRef.current = []; }
     // Voci attive di default, salvo che l'utente le abbia spente.
@@ -119,8 +129,8 @@ function Index() {
     const now = Date.now();
     logRef.current = [...logRef.current.filter((e) => now - e.t < 86400_000), { t: now, sec }];
     localStorage.setItem("lc-usage", JSON.stringify(logRef.current));
-    if (req.limit > 0) reqRef.current = req;
-    if (limited) reqRef.current = { limit: 1, remaining: 0 };
+    if (req.limit > 0) reqRef.current = { ...req, at: now };
+    if (limited) reqRef.current = { limit: 1, remaining: 0, at: now };
     refreshUsage();
   };
 
@@ -469,7 +479,7 @@ function Index() {
                 style={{ height: `${Math.max(4, Math.min(28, 4 + v * 30))}px` }} />
             ))}
           </div>
-          <div className="hidden items-center gap-2 md:flex" title="Consumo stimato del piano gratuito (ultima ora / giorno)">
+          <div className="hidden items-center gap-2 md:flex" title={usageTitle(usageInfo)}>
             <span className="text-xs text-muted-foreground">Consumo</span>
             <div className="h-1.5 w-16 overflow-hidden rounded-full bg-secondary">
               <div className={`h-full rounded-full ${usage >= 0.9 ? "bg-destructive" : usage >= 0.7 ? "bg-yellow-500" : "bg-primary"}`} style={{ width: `${Math.max(2, usage * 100)}%` }} />

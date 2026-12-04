@@ -15,7 +15,7 @@ describe("raggruppamento delle voci", () => {
   const axis = (i: number, len = MAX_VOICES + 1) => Float32Array.from({ length: len }, (_, k) => (k === i ? 1 : 0));
   const full = Array.from({ length: MAX_VOICES }, (_, i) => axis(i));
   const ids = Array.from({ length: MAX_VOICES }, (_, i) => i);
-  it("tiene fino a 6 voci", () => expect(MAX_VOICES).toBe(6));
+  it("tiene fino a 10 voci", () => expect(MAX_VOICES).toBe(10));
   it("oltre il massimo una voce diversa resta sconosciuta", () =>
     expect(run([...full, axis(MAX_VOICES)])).toEqual([...ids, -1]));
   it("oltre il massimo una voce simile va ancora alla sua", () => {
@@ -61,13 +61,16 @@ describe("raggruppamento delle voci", () => {
     expect(back.names).toEqual(["Anna", "", "Luca"]);
     expect(voiceIds(back.voices)).toEqual([0, 2]);
   });
-  it("le voci salvate con 4 slot si caricano e lasciano posto a 2 nuove", () => {
-    const four: Voices = { centroids: [v(1, 0, 0, 0, 0, 0), v(0, 1, 0, 0, 0, 0), v(0, 0, 1, 0, 0, 0), v(0, 0, 0, 1, 0, 0)], counts: [1, 1, 1, 1] };
-    const { voices } = parseVoices(serializeVoices(four, ["A", "B", "C", "D"]));
-    expect(voiceIds(voices)).toEqual([0, 1, 2, 3]);
-    const r = assignVoice(voices, v(0, 0, 0, 0, 1, 0));
-    expect(r.id).toBe(4);
-    expect(assignVoice(r.voices, v(0, 0, 0, 0, 0, 1)).id).toBe(5);
+  it.each([4, 6])("le voci salvate con %i slot si caricano e lasciano posto alle altre", (n) => {
+    const saved: Voices = { centroids: full.slice(0, n), counts: Array(n).fill(1) };
+    let { voices } = parseVoices(serializeVoices(saved, Array(n).fill("A")));
+    expect(voiceIds(voices)).toEqual(ids.slice(0, n));
+    for (let i = n; i < MAX_VOICES; i++) {
+      const r = assignVoice(voices, axis(i));
+      expect(r.id).toBe(i);
+      voices = r.voices;
+    }
+    expect(assignVoice(voices, axis(MAX_VOICES)).id).toBe(-1);
   });
   it("un pezzo corto diverso da tutte le voci non apre una voce nuova", () => {
     const voices: Voices = { centroids: [v(1, 0, 0)], counts: [1] };

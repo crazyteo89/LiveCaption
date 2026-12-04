@@ -3,7 +3,7 @@
 export type Voices = { centroids: (Float32Array | null)[]; counts: number[] };
 
 export const SAME_VOICE = 0.45;
-export const MAX_VOICES = 6;
+export const MAX_VOICES = 10;
 // Voce diversa da tutte quando il limite è pieno: resta grigia, senza colore.
 export const UNKNOWN_VOICE = -1;
 // Sotto questa durata l'impronta non è affidabile: il pezzo resta al parlante della riga.

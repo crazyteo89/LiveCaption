@@ -49,9 +49,24 @@ export const removeVoice = (voices: Voices, id: number): Voices => ({
 /** Voci attive, nell'ordine degli slot. */
 export const voiceIds = (voices: Voices) => voices.centroids.flatMap((c, i) => (c ? [i] : []));
 
+/** Le righe di una voce passano a un'altra. */
+export const moveSpeaker = <T extends { speaker?: number }>(lines: T[], from: number, to: number): T[] =>
+  lines.map((l) => (l.speaker === from ? { ...l, speaker: to } : l));
+
 /** Le righe della voce cancellata diventano «Voce sconosciuta». */
-export const forgetSpeaker = <T extends { speaker?: number }>(lines: T[], id: number): T[] =>
-  lines.map((l) => (l.speaker === id ? { ...l, speaker: UNKNOWN_VOICE } : l));
+export const forgetSpeaker = <T extends { speaker?: number }>(lines: T[], id: number): T[] => moveSpeaker(lines, id, UNKNOWN_VOICE);
+
+/** Unisce due voci della stessa persona: l'impronta di `into` diventa la media pesata delle due, lo slot di `from` si libera. */
+export function mergeVoices(voices: Voices, from: number, into: number): Voices {
+  const a = voices.centroids[into]; const b = voices.centroids[from];
+  if (!a || !b || from === into) return voices;
+  // Stesso tetto di assignVoice: una voce molto sentita non schiaccia l'altra.
+  const na = Math.min(voices.counts[into] || 1, 20); const nb = Math.min(voices.counts[from] || 1, 20);
+  const merged = normalize(a.map((x, i) => (x * na + (b[i] ?? 0) * nb) / (na + nb)));
+  const centroids = voices.centroids.map((c, i) => (i === into ? merged : i === from ? null : c));
+  const counts = voices.counts.map((k, i) => (i === into ? k + (voices.counts[from] ?? 0) : i === from ? 0 : k));
+  return { centroids, counts };
+}
 
 /** Voci e nomi in JSON, per ritrovarli al prossimo avvio. */
 export const serializeVoices = (voices: Voices, names: string[]) =>

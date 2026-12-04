@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, BookA, Copy, Download, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
+import { ArrowDown, BookA, Copy, Download, Merge, Mic, Trash2, ChevronDown, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageRatio, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, parseVoices, removeVoice, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
 import { fittingTerms, GLOSSARY_KEY, parseTerms, PROMPT_MAX_TOKENS, promptTokens } from "@/lib/glossary";
@@ -82,6 +82,8 @@ function Index() {
   const [names, setNames] = useState<string[]>([]);
   const namesRef = useRef<string[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
+  // Voce da unire a un'altra: apre la scelta della voce che resta.
+  const [merging, setMerging] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
   const cancelEditRef = useRef(false);
   // Glossario: termini passati a Groq come prompt, salvati nel browser.
@@ -384,6 +386,17 @@ function Index() {
     if (editing === i) setEditing(null);
   };
 
+  // Stessa persona riconosciuta due volte: le frasi, anche in coda, prendono il colore della voce che resta.
+  const mergeVoice = (from: number, into: number) => {
+    const kept = names[into] || names[from] || "";
+    voicesRef.current = mergeVoices(voicesRef.current, from, into); setActiveVoices(voiceIds(voicesRef.current));
+    setSegs((prev) => moveSpeaker(prev, from, into));
+    resultsRef.current.forEach((r, k) => { if (r) resultsRef.current.set(k, { ...r, pieces: moveSpeaker(r.pieces, from, into) }); });
+    setNames((n) => { const next = [...n]; next[into] = kept; next[from] = ""; return next; });
+    setMerging(null); setEditing(null);
+    flash(`Voci unite in «${kept || voiceName(into)}»`);
+  };
+
   const saveName = (i: number, value: string) => {
     if (!cancelEditRef.current) setNames((n) => { const next = [...n]; next[i] = value.trim(); return next; });
     cancelEditRef.current = false; setEditing(null);
@@ -453,6 +466,8 @@ function Index() {
                   <button onClick={() => setEditing(i)} title="Clic per dare un nome a questa voce" className="h-full rounded-l-full pl-3 pr-1.5 transition hover:bg-accent">
                     {voiceName(i, names)}
                   </button>
+                  <button onClick={() => setMerging(i)} title="Unisci a un'altra voce: è la stessa persona" aria-label={`Unisci ${voiceName(i, names)} a un'altra voce`}
+                    className="h-full pl-1 pr-1 text-muted-foreground transition hover:bg-accent hover:text-foreground"><Merge className="h-3 w-3" /></button>
                   <button onClick={() => deleteVoice(i)} title="Cancella questa voce e libera lo slot" aria-label={`Cancella ${voiceName(i, names)}`}
                     className="h-full rounded-r-full pl-1 pr-2 text-muted-foreground transition hover:bg-accent hover:text-foreground"><X className="h-3 w-3" /></button>
                 </span>
@@ -534,6 +549,28 @@ function Index() {
           <DialogFooter className="gap-2 sm:space-x-0">
             <Button variant="outline" onClick={() => setGlossaryDraft(null)} className="rounded-full">Annulla</Button>
             <Button onClick={() => saveGlossary(glossaryDraft ?? "")} className="rounded-full">Salva</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={merging !== null} onOpenChange={(o) => { if (!o) setMerging(null); }}>
+        <DialogContent className="rounded-2xl border-border bg-card">
+          <DialogHeader>
+            <DialogTitle>Unisci «{merging !== null ? voiceName(merging, names) : ""}»</DialogTitle>
+            <DialogDescription>
+              Scegli la voce della stessa persona. Le frasi prendono il suo colore, le impronte si fondono così la riconosce meglio, e lo slot si libera.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2">
+            {activeVoices.filter((i) => i !== merging).map((i) => (
+              <button key={i} onClick={() => merging !== null && mergeVoice(merging, i)}
+                className={`inline-flex h-9 items-center rounded-full border border-border bg-secondary px-4 text-sm font-medium transition hover:bg-accent ${SPEAKER_CLS[i]}`}>
+                {voiceName(i, names)}
+              </button>
+            ))}
+          </div>
+          <DialogFooter className="gap-2 sm:space-x-0">
+            <Button variant="outline" onClick={() => setMerging(null)} className="rounded-full">Annulla</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_VOICES, assignVoice, forgetSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
+import { MAX_VOICES, assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, parseVoices, removeVoice, serializeVoices, sliceAudio, transcriptText, voiceIds, type Voices } from "@/lib/speakers";
 import { appendPieces } from "@/lib/line-break";
 
 const v = (...x: number[]) => Float32Array.from(x);
@@ -33,6 +33,26 @@ describe("raggruppamento delle voci", () => {
   });
   it("le frasi della voce cancellata diventano sconosciute", () =>
     expect(forgetSpeaker([{ text: "a", speaker: 0 }, { text: "b", speaker: 1 }, { text: "c" }], 1).map((l) => l.speaker)).toEqual([0, -1, undefined]));
+  it("unire due voci fonde le impronte e libera lo slot", () => {
+    const voices: Voices = { centroids: [v(1, 0, 0), v(0, 0, 1), v(0.8, 0.6, 0)], counts: [3, 5, 1] };
+    const m = mergeVoices(voices, 2, 0);
+    expect(voiceIds(m)).toEqual([0, 1]);
+    expect(m.counts).toEqual([4, 5, 0]);
+    // La media pesa di più la voce più sentita, ma tiene anche l'altra.
+    const [x, y] = Array.from(m.centroids[0]!);
+    expect(x).toBeGreaterThan(y!); expect(y).toBeGreaterThan(0);
+    expect(Math.hypot(...m.centroids[0]!)).toBeCloseTo(1);
+    // La stessa persona, sentita come l'una o l'altra, ora va alla voce unita; lo slot libero accoglie una voce nuova.
+    expect(assignVoice(m, v(0.8, 0.6, 0)).id).toBe(0);
+    expect(assignVoice(m, v(-1, 0, 0)).id).toBe(2);
+  });
+  it("unire una voce a sé stessa o a uno slot vuoto non cambia nulla", () => {
+    const voices: Voices = { centroids: [v(1, 0), null], counts: [2, 0] };
+    expect(mergeVoices(voices, 0, 0)).toBe(voices);
+    expect(mergeVoices(voices, 1, 0)).toBe(voices);
+  });
+  it("le frasi della voce unita passano all'altra", () =>
+    expect(moveSpeaker([{ text: "a", speaker: 0 }, { text: "b", speaker: 2 }, { text: "c" }, { text: "d", speaker: -1 }], 2, 0).map((l) => l.speaker)).toEqual([0, 0, undefined, -1]));
   it("salva e rilegge voci, slot liberi e nomi", () => {
     const voices: Voices = { centroids: [v(1, 0), null, v(0, 1)], counts: [3, 0, 1] };
     const back = parseVoices(serializeVoices(voices, ["Anna", "", "Luca"]));

@@ -11,7 +11,7 @@ export const MIN_VOICE_SEC = 1;
 // Una voce nuova nasce solo da una frase lunga: con poche parole l'impronta è incerta.
 export const MIN_NEW_VOICE_SEC = 3;
 
-const normalize = (v: Float32Array) => {
+export const normalize = (v: Float32Array) => {
   const n = Math.hypot(...v) || 1;
   return v.map((x) => x / n);
 };
@@ -59,10 +59,6 @@ export const moveSpeaker = <T extends { speaker?: number }>(lines: T[], from: nu
 /** Le righe della voce cancellata diventano «Voce sconosciuta». */
 export const forgetSpeaker = <T extends { speaker?: number }>(lines: T[], id: number): T[] => moveSpeaker(lines, id, UNKNOWN_VOICE);
 
-/** Voci sostituite: tutte le righe con una voce diventano «Voce sconosciuta». */
-export const forgetAllSpeakers = <T extends { speaker?: number }>(lines: T[]): T[] =>
-  lines.map((l) => (l.speaker !== undefined && l.speaker >= 0 ? { ...l, speaker: UNKNOWN_VOICE } : l));
-
 /** Unisce due voci della stessa persona: l'impronta di `into` diventa la media pesata delle due, lo slot di `from` si libera. */
 export function mergeVoices(voices: Voices, from: number, into: number): Voices {
   const a = voices.centroids[into]; const b = voices.centroids[from];
@@ -81,28 +77,20 @@ export const serializeVoices = (voices: Voices, names: string[]) =>
 
 /** Rilegge le voci salvate; dati rovinati o assenti = nessuna voce. */
 export function parseVoices(json: string | null): { voices: Voices; names: string[] } {
+  try { return readVoices(JSON.parse(json ?? "")); } catch { return { voices: { centroids: [], counts: [] }, names: [] }; }
+}
+
+/** Come parseVoices, su un oggetto già letto. */
+export type RawVoices = { centroids?: unknown; counts?: unknown; names?: unknown } | null | undefined;
+
+export function readVoices(d: RawVoices): { voices: Voices; names: string[] } {
   try {
-    const d = JSON.parse(json ?? "");
-    if (!Array.isArray(d?.centroids)) throw 0;
+    if (!d || !Array.isArray(d.centroids)) throw 0;
     const centroids = d.centroids.slice(0, MAX_VOICES).map((c: unknown) => (Array.isArray(c) ? Float32Array.from(c as number[]) : null));
-    const counts = centroids.map((_: unknown, i: number) => Number(d.counts?.[i]) || 0);
+    const counts = centroids.map((_: unknown, i: number) => (Array.isArray(d.counts) ? Number(d.counts[i]) || 0 : 0));
     const names = Array.isArray(d.names) ? d.names.map((n: unknown) => (typeof n === "string" ? n : "")) : [];
     return { voices: { centroids, counts }, names };
   } catch { return { voices: { centroids: [], counts: [] }, names: [] }; }
-}
-
-/** Backup su file: voci, nomi e glossario grezzo. */
-export const serializeBackup = (voices: Voices, names: string[], glossary: string) =>
-  JSON.stringify({ ...JSON.parse(serializeVoices(voices, names)), glossary });
-
-/** Rilegge un backup: null se è rovinato o non ha né voci attive né glossario. */
-export function parseBackup(json: string) {
-  try {
-    const d = JSON.parse(json);
-    const glossary = typeof d?.glossary === "string" ? d.glossary : "";
-    const r = parseVoices(json);
-    return voiceIds(r.voices).length || glossary.trim() ? { ...r, glossary } : null;
-  } catch { return null; }
 }
 
 /** Ritaglia [start, end] secondi da un audio mono. */

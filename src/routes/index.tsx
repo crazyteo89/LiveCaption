@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { ArrowDown, BookA, Copy, Download, Merge, Mic, Trash2, ChevronDown, Upload, Users, X } from "lucide-react";
+import { ArrowDown, BookA, Check, Copy, Download, Merge, Mic, Pencil, Plus, Trash2, ChevronDown, Upload, Users, X } from "lucide-react";
 import { transcribeChunk } from "@/lib/transcribe.functions";
 import { appendPieces, dropOverlap, pauseDetector, piecesFromParts, LONG_PAUSE_MS, type Piece } from "@/lib/line-break";
 import { usageDetail, type ReqQuota, type UsageDetail, type UsageLog } from "@/lib/usage";
 import { bgClear, bgInterval, bgTimeout } from "@/lib/bg-timer";
-import { assignVoice, forgetAllSpeakers, forgetSpeaker, mergeVoices, moveSpeaker, parseBackup, parseVoices, removeVoice, serializeBackup, serializeVoices, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
+import { assignVoice, forgetSpeaker, mergeVoices, moveSpeaker, removeVoice, transcriptText, voiceIds, voiceName, type Voices } from "@/lib/speakers";
+import { activeGroup, carryVoices, emptyGroup, groupName, GROUPS_KEY, parseBackup, parseGroups, remapSpeakers, removeGroup, renameGroup, serializeBackup, serializeGroups, storeActive, type VoiceGroups } from "@/lib/voice-groups";
 import { embedParts, loadVoiceModel } from "@/lib/voice-embed";
 import { nextFollow } from "@/lib/follow-scroll";
 import { fittingTerms, GLOSSARY_KEY, parseTerms, PROMPT_MAX_TOKENS, promptTokens } from "@/lib/glossary";
@@ -16,6 +17,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/")({
@@ -52,6 +54,7 @@ const SPEAKER_CLS = [
   "text-speaker-6", "text-speaker-7", "text-speaker-8", "text-speaker-9", "text-speaker-10",
 ];
 const noVoices = (): Voices => ({ centroids: [], counts: [] });
+// Voci salvate prima dei gruppi: lette una volta e passate nel gruppo «Generale».
 const VOICES_KEY = "lc-voci-salvate";
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -69,6 +72,9 @@ function Index() {
   const [lang, setLang] = useState("it-IT");
   const [status, setStatus] = useState<Status>("idle");
   const [segs, setSegs] = useState<Seg[]>([]);
+  // Righe aggiornate anche dentro le funzioni asincrone (caricamento backup).
+  const segsRef = useRef(segs);
+  segsRef.current = segs;
   const [interim, setInterim] = useState("");
   // Anteprima del browser: solo visiva, mai copiata né esportata.
   const [live, setLive] = useState("");
@@ -98,6 +104,11 @@ function Index() {
   const [editing, setEditing] = useState<number | null>(null);
   // Voce da unire a un'altra: apre la scelta della voce che resta.
   const [merging, setMerging] = useState<number | null>(null);
+  // Gruppi di voci, uno per gruppo di call: voicesRef e namesRef sono quelle del gruppo attivo.
+  const groupsRef = useRef<VoiceGroups>(parseGroups(null, null));
+  const [groups, setGroups] = useState<VoiceGroups>(groupsRef.current);
+  // Nome del gruppo nuovo o da rinominare: apre il dialog.
+  const [groupDraft, setGroupDraft] = useState<{ id: string | null; name: string } | null>(null);
   const [clearing, setClearing] = useState(false);
   const cancelEditRef = useRef(false);
   // Glossario: termini passati a Groq come prompt, salvati nel browser.
@@ -110,11 +121,13 @@ function Index() {
     try { logRef.current = JSON.parse(localStorage.getItem("lc-usage") ?? "[]"); } catch { logRef.current = []; }
     // Voci attive di default, salvo che l'utente le abbia spente.
     if (localStorage.getItem("lc-voci") !== "0") toggleVoices(true);
-    // Voci riconosciute negli avvii precedenti.
+    // Gruppi e voci riconosciute negli avvii precedenti.
     try {
-      const saved = parseVoices(localStorage.getItem(VOICES_KEY));
-      voicesRef.current = saved.voices; namesRef.current = saved.names;
-      setActiveVoices(voiceIds(saved.voices)); setNames(saved.names);
+      const saved = parseGroups(localStorage.getItem(GROUPS_KEY), localStorage.getItem(VOICES_KEY));
+      const g = activeGroup(saved);
+      groupsRef.current = saved; setGroups(saved);
+      voicesRef.current = g.voices; namesRef.current = g.names;
+      setActiveVoices(voiceIds(g.voices)); setNames(g.names);
     } catch { /* ignore */ }
     try { const g = localStorage.getItem(GLOSSARY_KEY) ?? ""; setGlossary(g); termsRef.current = parseTerms(g); } catch { /* ignore */ }
     refreshUsage();
@@ -122,7 +135,8 @@ function Index() {
     return () => clearInterval(id);
   }, []);
   const storeVoices = () => {
-    try { localStorage.setItem(VOICES_KEY, serializeVoices(voicesRef.current, namesRef.current)); } catch { /* ignore */ }
+    groupsRef.current = storeActive(groupsRef.current, voicesRef.current, namesRef.current);
+    try { localStorage.setItem(GROUPS_KEY, serializeGroups(groupsRef.current)); localStorage.removeItem(VOICES_KEY); } catch { /* ignore */ }
   };
   useEffect(() => { namesRef.current = names; storeVoices(); }, [names]);
   const recordUsage = (sec: number, req: { limit: number; remaining: number }, limited: boolean) => {
@@ -375,8 +389,8 @@ function Index() {
   const clear = (keepVoices: boolean) => {
     setSegs([]); setInterim(""); takePreview(); setPendingPrev({});
     if (!keepVoices) {
-      voicesRef.current = noVoices(); setActiveVoices([]); setNames([]); setEditing(null);
-      try { localStorage.removeItem(VOICES_KEY); } catch { /* ignore */ }
+      voicesRef.current = noVoices(); namesRef.current = []; setActiveVoices([]); setNames([]); setEditing(null);
+      storeVoices();
     }
     setElapsed(0); startRef.current = Date.now(); followRef.current = true; setFollow(true);
   };
@@ -411,28 +425,75 @@ function Index() {
     flash(`Voci unite in «${kept || voiceName(into)}»`);
   };
 
+  // Entra nel gruppo attivo di `next`: le voci del testo vengono copiate lì, così le righe restano colorate.
+  const enterGroup = (next: VoiceGroups) => {
+    const used = new Set<number>();
+    const collect = (l: { speaker?: number }) => { if (l.speaker !== undefined && l.speaker >= 0) used.add(l.speaker); };
+    segsRef.current.forEach(collect);
+    resultsRef.current.forEach((r) => r?.pieces.forEach(collect));
+    const r = carryVoices({ voices: voicesRef.current, names: namesRef.current }, activeGroup(next), [...used]);
+    groupsRef.current = next;
+    voicesRef.current = r.voices; namesRef.current = r.names;
+    setActiveVoices(voiceIds(r.voices)); setNames(r.names); setEditing(null); setMerging(null);
+    setSegs((prev) => remapSpeakers(prev, r.map));
+    resultsRef.current.forEach((x, k) => { if (x) resultsRef.current.set(k, { ...x, pieces: remapSpeakers(x.pieces, r.map) }); });
+    storeVoices(); setGroups(groupsRef.current);
+  };
+  const switchGroup = (id: string) => {
+    if (id === groupsRef.current.active) return;
+    storeVoices();
+    enterGroup({ ...groupsRef.current, active: id });
+    flash(`Gruppo «${groupName(groupsRef.current, id)}»`);
+  };
+  // Senza id crea un gruppo e lo rende attivo, altrimenti lo rinomina.
+  const saveGroup = (id: string | null, name: string) => {
+    setGroupDraft(null);
+    if (id) {
+      groupsRef.current = renameGroup(groupsRef.current, id, name); setGroups(groupsRef.current); storeVoices();
+      return;
+    }
+    const g = emptyGroup(name.trim());
+    storeVoices();
+    enterGroup({ active: g.id, groups: [...groupsRef.current.groups, g] });
+    flash(`Gruppo «${groupName(groupsRef.current, g.id)}» creato`);
+  };
+
+  // Cancella il gruppo attivo: si passa al primo rimasto, portandoci le voci del testo come in un cambio.
+  const deleteGroup = () => {
+    const id = groupsRef.current.active;
+    if (groupsRef.current.groups.length < 2) return;
+    if (!confirm(`Eliminare il gruppo «${groupName(groupsRef.current, id)}» e le sue voci? Il testo resta.`)) return;
+    const name = groupName(groupsRef.current, id);
+    enterGroup(removeGroup(groupsRef.current, id));
+    flash(`Gruppo «${name}» eliminato`);
+  };
+
   const downloadBackup = () => {
-    const blob = new Blob([serializeBackup(voicesRef.current, namesRef.current, glossary)], { type: "application/json" });
+    storeVoices();
+    const blob = new Blob([serializeBackup(groupsRef.current, glossary)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url; a.download = `livecaption-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
     flash("Backup scaricato");
   };
 
-  // Le voci del file sostituiscono le attuali (le righe già scritte puntavano alle vecchie, diventano sconosciute); il glossario solo se c'è.
+  // I gruppi del file sostituiscono gli attuali; un backup di prima dei gruppi si aggiunge come gruppo nuovo.
+  // In entrambi i casi le voci del testo passano nel gruppo attivo. Il glossario solo se c'è.
   const loadBackup = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget; const file = input.files?.[0];
     input.value = "";
     if (!file) return;
     const loaded = parseBackup(await file.text());
     if (!loaded) { flash("File di backup non valido"); return; }
-    const hasVoices = voiceIds(loaded.voices).length > 0;
-    if (hasVoices && voiceCount > 0 && !confirm("Sostituire le voci attuali con quelle del file?")) return;
-    if (hasVoices) {
-      voicesRef.current = loaded.voices; namesRef.current = loaded.names;
-      setNames(loaded.names); setActiveVoices(voiceIds(loaded.voices)); storeVoices(); setEditing(null);
-      setSegs((prev) => forgetAllSpeakers(prev));
-      resultsRef.current.forEach((r, k) => { if (r) resultsRef.current.set(k, { ...r, pieces: forgetAllSpeakers(r.pieces) }); });
+    const first = loaded.groups[0];
+    if (first) {
+      storeVoices();
+      const hadVoices = groupsRef.current.groups.some((g) => voiceIds(g.voices).length);
+      if (loaded.active) {
+        if (hadVoices && !confirm("Sostituire tutti i gruppi di voci con quelli del file?")) return;
+        // Il gruppo in uso è già fuori dai gruppi del file: le voci del testo si leggono da voicesRef.
+        enterGroup({ active: loaded.active, groups: loaded.groups });
+      } else enterGroup({ active: first.id, groups: [...groupsRef.current.groups, first] });
     }
     if (loaded.glossary.trim()) saveGlossary(loaded.glossary);
     flash("Backup caricato");
@@ -494,6 +555,26 @@ function Index() {
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
           <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Trascrizione</span>
           <div className="flex flex-wrap items-center gap-1.5">
+          {voicesOn && (
+            // modal={false}: il dialog aperto da una voce del menu non resta bloccato.
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger title="Gruppo di voci in uso" aria-label="Gruppo di voci in uso"
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-secondary pl-3 pr-2 text-xs font-medium text-foreground transition hover:bg-accent">
+                <Users className="h-3.5 w-3.5 text-muted-foreground" />{groupName(groups, groups.active)}<ChevronDown className="h-3 w-3 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {groups.groups.map((g) => (
+                  <DropdownMenuItem key={g.id} onSelect={() => switchGroup(g.id)}>
+                    <Check className={`h-3.5 w-3.5 ${g.id === groups.active ? "" : "invisible"}`} />{groupName(groups, g.id)}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setGroupDraft({ id: null, name: "" })}><Plus className="h-3.5 w-3.5" />Nuovo gruppo</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setGroupDraft({ id: groups.active, name: activeGroup(groups).name })}><Pencil className="h-3.5 w-3.5" />Rinomina gruppo</DropdownMenuItem>
+                <DropdownMenuItem disabled={groups.groups.length < 2} onSelect={deleteGroup}><Trash2 className="h-3.5 w-3.5" />Elimina gruppo</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {voiceCount > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Voci rilevate">
               {activeVoices.map((i) => editing === i ? (
@@ -519,7 +600,7 @@ function Index() {
               ))}
             </div>
           )}
-            <button onClick={downloadBackup} disabled={!voiceCount && !glossary.trim()} title="Scarica voci e glossario" aria-label="Scarica voci e glossario" className={iconChip}><Download className="h-3.5 w-3.5" /></button>
+            <button onClick={downloadBackup} disabled={!voiceCount && groups.groups.length < 2 && !glossary.trim()} title="Scarica i gruppi di voci e il glossario" aria-label="Scarica i gruppi di voci e il glossario" className={iconChip}><Download className="h-3.5 w-3.5" /></button>
             <button onClick={() => voicesFileRef.current?.click()} title="Carica voci e glossario da file" aria-label="Carica voci e glossario da file" className={iconChip}><Upload className="h-3.5 w-3.5" /></button>
             <Input ref={voicesFileRef} type="file" accept=".json,application/json" onChange={loadBackup} className="hidden" />
           </div>
@@ -624,12 +705,30 @@ function Index() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={groupDraft !== null} onOpenChange={(o) => { if (!o) setGroupDraft(null); }}>
+        <DialogContent className="rounded-2xl border-border bg-card">
+          <DialogHeader>
+            <DialogTitle>{groupDraft?.id ? "Rinomina gruppo" : "Nuovo gruppo"}</DialogTitle>
+            <DialogDescription>
+              {groupDraft?.id ? "Il nome del gruppo di call." : "Un gruppo di voci per ogni gruppo di call. Le voci del testo aperto vengono copiate nel gruppo nuovo."}
+            </DialogDescription>
+          </DialogHeader>
+          <Input autoFocus value={groupDraft?.name ?? ""} placeholder="Es. Team prodotto" aria-label="Nome del gruppo"
+            onChange={(e) => setGroupDraft((d) => (d ? { ...d, name: e.target.value } : d))}
+            onKeyDown={(e) => { if (e.key === "Enter" && groupDraft) saveGroup(groupDraft.id, groupDraft.name); }} />
+          <DialogFooter className="gap-2 sm:space-x-0">
+            <Button variant="outline" onClick={() => setGroupDraft(null)} className="rounded-full">Annulla</Button>
+            <Button onClick={() => groupDraft && saveGroup(groupDraft.id, groupDraft.name)} className="rounded-full">{groupDraft?.id ? "Salva" : "Crea"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog open={clearing} onOpenChange={setClearing}>
         <AlertDialogContent className="rounded-2xl border-border bg-card">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancellare la trascrizione?</AlertDialogTitle>
             <AlertDialogDescription>
-              «Svuota testo» tiene le voci riconosciute e i loro nomi. «Reset completo» cancella anche le voci, comprese quelle salvate per i prossimi avvii.
+              «Svuota testo» tiene le voci riconosciute e i loro nomi. «Reset completo» cancella anche le voci del gruppo attivo, comprese quelle salvate per i prossimi avvii.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:space-x-0">
